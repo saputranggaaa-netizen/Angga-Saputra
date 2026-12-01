@@ -771,9 +771,9 @@ export default function DigiplusOperationalEngine() {
       };
       const articleRefs = new Map<string, Set<string>>();
       const typeRefs = new Map<string, Set<string>>();
-      const norm = (v:any)=>String(v??"").trim().toUpperCase();
+      const normalizeProductField = (v:any)=>String(v??"").trim().toUpperCase();
       for(const row of jsonDb.table.rows||[]){
-        const cells=row.c||[], a=norm(cells[4]?.v), t=norm(cells[9]?.v), b=norm(cells[10]?.v), g=norm(cells[11]?.v);
+        const cells=row.c||[], a=normalizeProductField(cells[4]?.v), t=normalizeProductField(cells[9]?.v), b=normalizeProductField(cells[10]?.v), g=normalizeProductField(cells[11]?.v);
         if(!b||!["DEVICES","ACCESSORIES","VAS"].includes(g))continue;
         if(a){if(!articleRefs.has(a))articleRefs.set(a,new Set());articleRefs.get(a)!.add(b+"|"+g);}
         if(t){if(!typeRefs.has(t))typeRefs.set(t,new Set());typeRefs.get(t)!.add(g);}
@@ -802,7 +802,7 @@ export default function DigiplusOperationalEngine() {
 
         const pUpper = productName.toUpperCase();
 
-        const type=norm(productType), refs=articleRefs.get(norm(sapArticle));
+        const type=normalizeProductField(productType), refs=articleRefs.get(normalizeProductField(sapArticle));
         const ref=refs?.size===1?[...refs][0].split("|"):null;
         if(!brand && ref)brand=ref[0];
         if(!brand && ["IPHONE","IPAD","MAC","APPLE WATCH","AIRPODS"].includes(type))brand="APPLE";
