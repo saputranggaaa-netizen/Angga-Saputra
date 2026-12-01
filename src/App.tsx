@@ -899,7 +899,7 @@ export default function DigiplusOperationalEngine() {
       };
       const currentMonth=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit"}).format(new Date());
       const currentMonthKey=monthNames[Number(currentMonth.slice(5,7))-1]+currentMonth.slice(0,4);
-      const targetMonth=rows.map((r:any)=>normalizeMonth(cellText(r.c||[],columns.month))).find((m:string)=>m===currentMonthKey) || "";
+      const targetMonth=rows.map((r:any)=>normalizeMonth(cellText(r.c||[],columns.month))).find((m:string)=>m===(selectedMonth==="ALL"?currentMonthKey:selectedMonth)) || "";
       const validMonth=Boolean(targetMonth);
       let parsedGrandTotal=0;
       rows.forEach((r:any)=>{
@@ -909,10 +909,7 @@ export default function DigiplusOperationalEngine() {
         const rowMonth=normalizeMonth(cellText(c,columns.month));
         // The Grand Total label is in column B (Bulan), not column C (Nama Staff).
         if(norm(cellText(c,columns.month))==="grand total" || key==="grand total"){
-          Object.entries(columns).forEach(([category,i])=>{
-            if(!["staff","month"].includes(category))categoryTotals[category]=parseMoney(c[i]);
-          });
-          parsedGrandTotal=categoryTotals.total || 0;
+          // Totals are derived only from staff rows in the selected month.
           return;
         }
         if(!key)return;
@@ -990,6 +987,8 @@ export default function DigiplusOperationalEngine() {
       }
     }
   }, []);
+
+  useEffect(() => { fetchLiveGoogleSheets(); }, [selectedMonth]);
 
   const applyTheme = (mode: ThemeMode) => {
     setTheme(mode);
@@ -1138,7 +1137,7 @@ export default function DigiplusOperationalEngine() {
     const target = periodType === "daily"
       ? Math.round(baseTarget / new Date(Number(selectedDate.slice(0,4)),Number(selectedDate.slice(5,7)),0).getDate())
       : periodType === "weekly"
-      ? Math.round((baseTarget / new Date(Number(momToday.slice(0,4)),Number(momToday.slice(5,7)),0).getDate()) * (selectedWeek==="ALL" ? 7 : Math.max(1,Math.min(7,new Set(activeTx.map(t=>t.isoDate).filter(Boolean)).size))))
+      ? selectedWeek==="ALL" ? baseTarget : Math.round((baseTarget / new Date(Number(momToday.slice(0,4)),Number(momToday.slice(5,7)),0).getDate()) * ( Math.max(1,Math.min(7,new Set(activeTx.map(t=>t.isoDate).filter(Boolean)).size))))
       : baseTarget;
 
     const achv = calcAchv(actual, target);
@@ -1313,11 +1312,12 @@ export default function DigiplusOperationalEngine() {
 
   const whiteboard = useMemo(() => {
     const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-    const month=today.slice(0,7);
     const monthNames=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+    const selectedIndex=monthNames.findIndex(n=>selectedMonth.startsWith(n));
+    const month=selectedIndex>=0?selectedMonth.slice(-4)+"-"+String(selectedIndex+1).padStart(2,"0"):today.slice(0,7);
     const monthLabel=monthNames[Number(month.slice(5,7))-1]+month.slice(0,4);
     const days=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
-    const day=Number(today.slice(8,10));
+    const day=month<today.slice(0,7)?days:month===today.slice(0,7)?Number(today.slice(8,10)):0;
     const valid=targetSheetMonth===monthLabel && (storeTotalTarget>0 || Object.values(categoryTargets).some(v=>v>0));
     const rows=transactions.filter(t=>t.isoDate.startsWith(month)&&t.isoDate<=today);
     const category=(t:RawTransaction)=>{
@@ -1355,7 +1355,7 @@ export default function DigiplusOperationalEngine() {
     const staff=[...byStaff.values()].sort((a,b)=>b.amount-a.amount);
     const categoryRows=[["iPhone","iphone"],["iPad","ipad"],["Mac","macbook"],["Apple Watch","applewatch"],["AirPods","airpods"],["Samsung","samsung"],["Oppo","oppo"],["Xiaomi","xiaomi"],["Huawei","huawei"],["Motorola","motorola"],["Infinix","infinix"],["Qoala","qoala"],["Telkomsel","telkomsel"],["Indosat","indosat"],["XL","xl"]];
     return {today,monthLabel,day,days,valid,actual,apple,android,accessories,vas,staff,totals,categoryRows,targets:valid?{...categoryTargets,total:categoryTargets.total||storeTotalTarget}:{},staffTargets:valid?staffTargets:{}};
-  },[transactions,targetSheetMonth,categoryTargets,staffTargets,storeTotalTarget]);
+  },[transactions,targetSheetMonth,categoryTargets,staffTargets,storeTotalTarget,selectedMonth]);
   const staffList = useMemo(() => {
     const map: Record<string, {
       salesId: string;
@@ -1813,7 +1813,11 @@ export default function DigiplusOperationalEngine() {
       const parsed=new Date(Date.UTC(y,m-1,day));
       return parsed.getUTCFullYear()===y && parsed.getUTCMonth()===m-1 && parsed.getUTCDate()===day;
     }).sort();
-    const latestDate = dates[dates.length - 1];
+    const names=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+    const idx=names.findIndex(n=>selectedMonth.startsWith(n));
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const prefix=idx>=0?selectedMonth.slice(-4)+"-"+String(idx+1).padStart(2,"0"):today.slice(0,7);
+    const latestDate=prefix===today.slice(0,7)?today:prefix+"-"+String(prefix<today.slice(0,7)?new Date(Number(prefix.slice(0,4)),Number(prefix.slice(5,7)),0).getDate():0).padStart(2,"0");
     if (!latestDate) return {monthName:"BELUM ADA DATA",elapsedDays:0,totalDays:0,remainingDays:0,timeElapsedPct:0};
     const [yearText,monthText,dayText] = latestDate.split("-");
     const year = Number(yearText), monthIndex = Number(monthText) - 1;
@@ -1823,7 +1827,7 @@ export default function DigiplusOperationalEngine() {
     const timeElapsedPct = Number((elapsedDays / totalDays * 100).toFixed(2));
     const monthName = new Date(year,monthIndex,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"}).toUpperCase();
     return {monthName,elapsedDays,totalDays,remainingDays,timeElapsedPct};
-  },[transactions]);
+  },[transactions,selectedMonth]);
 
   const dailyTrendStats = useMemo(() => {
     const monthMatch=selectedMonth.match(/^(.*?)(20\d{2})$/);
