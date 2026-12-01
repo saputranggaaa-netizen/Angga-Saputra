@@ -950,14 +950,6 @@ export default function DigiplusOperationalEngine() {
       setTransactions(parsedTrx);
       setBnplRecords(parsedBnpl);
 
-      if (currentSalesId && !currentSalesName) {
-        if (currentSalesId === ADMIN_ID) {
-          setCurrentSalesName("Store Leader Admin");
-        } else {
-          const match = parsedTrx.find((t) => t.salesId === currentSalesId);
-          if (match) setCurrentSalesName(match.salesName);
-        }
-      }
     } catch (err) {
       console.error("Gagal live fetch:", err);
       setDataLoadError(err instanceof Error ? err.message : "Gagal membaca Google Sheets");
@@ -983,12 +975,20 @@ export default function DigiplusOperationalEngine() {
       if (savedUser) {
         setIsLoggedIn(true);
         setCurrentSalesId(savedUser);
-        setCurrentSalesName(savedName || `Sales ${savedUser}`);
+        setCurrentSalesName(savedName && !/\d{5,}|Store Leader Admin/.test(savedName) ? savedName : "Staff");
       }
     }
   }, []);
 
   useEffect(() => { fetchLiveGoogleSheets(); }, [selectedMonth]);
+
+  useEffect(() => {
+    if (!currentSalesId) return;
+    const match = transactions.find(t => String(t.salesId).trim() === currentSalesId && t.salesName?.trim());
+    const name = match?.salesName?.trim() || (currentSalesId === ADMIN_ID ? "Store Leader" : "Staff");
+    setCurrentSalesName(name);
+    localStorage.setItem("digi_ops_name", name);
+  }, [currentSalesId, transactions]);
 
   const applyTheme = (mode: ThemeMode) => {
     setTheme(mode);
@@ -1024,13 +1024,8 @@ export default function DigiplusOperationalEngine() {
     }
 
     if(cleanId===ADMIN_ID){try{const r=await fetch("/api/admin-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:passwordInput})});const contentType=r.headers.get("content-type")||"";const d=contentType.includes("application/json")?await r.json():null;if(!r.ok||!d?.admin){setLoginErr(d?.error||(r.status===404?"API login admin belum tersedia pada deployment ini":`Autentikasi admin gagal (HTTP ${r.status}). Periksa konfigurasi Vercel.`));return}}catch{setLoginErr("Tidak dapat menghubungi API login admin. Periksa koneksi atau konfigurasi deployment.");return}}
-    let detectedName = `Sales ${cleanId}`;
-    if (cleanId === ADMIN_ID) {
-      detectedName = "Store Leader Admin";
-    } else {
-      const match = transactions.find((t) => t.salesId === cleanId);
-      if (match) detectedName = match.salesName;
-    }
+    const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
+    const detectedName = match?.salesName?.trim() || (cleanId === ADMIN_ID ? "Store Leader" : "Staff");
 
     localStorage.setItem("digi_ops_user", cleanId);
     localStorage.setItem("digi_ops_name", detectedName);
@@ -2862,7 +2857,7 @@ Indosat IM3 : ${isatText}`;
             <div className="overflow-hidden">
               <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-bold uppercase tracking-wider truncate">Masuk sebagai</span>
               <span className="text-xs font-black block truncate text-slate-950 dark:text-white">{currentSalesName}</span>
-              <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400">ID: {currentSalesId}</span>
+              <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400">{currentSalesId === ADMIN_ID ? "Store Leader · Admin" : "Staff"}</span>
             </div>
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0 ml-2"></span>
           </div>
@@ -2942,7 +2937,7 @@ Indosat IM3 : ${isatText}`;
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-bold text-[14px] tracking-tight leading-5">DIGIPLUS GI</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-300 leading-5 truncate"><span className="text-sky-600 dark:text-sky-400 font-bold">QF01</span> · {currentSalesName || "Store Leader Admin"}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-300 leading-5 truncate"><span className="text-sky-600 dark:text-sky-400 font-bold">QF01</span> · {currentSalesName || "Staff"}</p>
             </div>
             <button type="button" aria-label="Tutup menu" onClick={()=>setMobileDrawerOpen(false)} className="h-9 w-9 shrink-0 rounded-full bg-white/60 dark:bg-white/10 flex items-center justify-center text-slate-600 dark:text-white active:scale-95"><span className="text-xl leading-none">×</span></button>
           </div>
@@ -2992,7 +2987,7 @@ Indosat IM3 : ${isatText}`;
                 <h2 className="text-xs font-black leading-none text-slate-900 dark:text-white">DIGIPLUS GI</h2>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="text-[10px] text-sky-600 dark:text-sky-400 font-bold truncate max-w-[150px]">
-                    {currentSalesName || "Store Leader Admin"}
+                    {currentSalesName || "Staff"}
                   </span>
                   <span className="hidden sm:inline text-[9px] text-emerald-400 font-mono font-bold">
                     • {currentTime}
@@ -3025,7 +3020,7 @@ Indosat IM3 : ${isatText}`;
             <div className="flex flex-wrap justify-between items-center gap-2 sm:gap-4 mb-2 sm:mb-4">
               <div>
                 <div className={`hidden sm:flex text-xl sm:text-2xl font-black ${accentText} items-center gap-2`}>
-                  <span>Halo, {currentSalesName} 👋</span>
+                  <span>Halo, {currentSalesName}</span>
                 </div>
 
                 <div className="hidden sm:flex flex-wrap items-center gap-2 mt-1.5">
