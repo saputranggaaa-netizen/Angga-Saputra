@@ -200,11 +200,12 @@ async function parseFile(filename:unknown,encoded:unknown){
  return {rows,date,staff,products,transactions,invoices:invoices.size,grand,filename:filename.replace(/[\r\n]/g," ").slice(0,180),fileHash:createHash("sha256").update(bytes).digest("hex")};
 }
 async function current(access:string){
- const metadata=await google(access,"?ranges="+encodeURIComponent("'"+TAB+"'!M1")+"&includeGridData=true&fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),data(rowData(values(note)))");
+ const params=new URLSearchParams({ranges:"'"+TAB+"'!M1",includeGridData:"true",fields:"sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),data(rowData(values(note))))"});
+ const metadata=await google(access,"?"+params.toString()).catch(e=>{throw Error("Gagal membaca metadata RAW: "+String(e.message||e))});
  const sheet=metadata.sheets?.find((s:any)=>s.properties?.sheetId===SHEET_ID&&s.properties?.title===TAB);
  if(!sheet||sheet.properties.gridProperties.columnCount<15||sheet.properties.gridProperties.rowCount>MAX_ROWS)throw Error("Struktur sheet RAW SalesPerson berubah; upload dihentikan.");
  const n=Number(sheet.properties.gridProperties.rowCount),note=String(sheet.data?.[0]?.rowData?.[0]?.values?.[0]?.note||"");
- const d=await google(access,"/values/"+encodeURIComponent("'"+TAB+"'!M1:O"+n)+"?valueRenderOption=FORMULA");
+ const d=await google(access,"/values/"+encodeURIComponent("'"+TAB+"'!M1:O"+n)+"?valueRenderOption=FORMULA").catch(e=>{throw Error("Gagal membaca kolom M–O: "+String(e.message||e))});
  const rows:Cell[][]=Array.isArray(d.values)?d.values:[];
  if(rows.some(r=>r.some(c=>typeof c==="string"&&c.startsWith("="))))throw Error("Kolom tujuan M–O berisi formula. Replace diblokir.");
  let lastUpload:any=null;try{const parsed=JSON.parse(note);if(parsed?.kind==="qf01-saleswise-upload")lastUpload=parsed}catch{}
