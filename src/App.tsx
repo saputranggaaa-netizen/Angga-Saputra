@@ -10,6 +10,7 @@ import LivePriceCatalog from "./LivePriceCatalog";
 import StockIntelligence from "./StockIntelligence";
 import CheatsheetPromo from "./CheatsheetPromo";
 import AccessoriesScanner from "./AccessoriesScanner";
+import RawSalesUpload from "./RawSalesUpload";
 
 const RETAIL_BRAND_ICONS: Record<string,string> = {APPLE:"apple",SAMSUNG:"samsung",XIAOMI:"xiaomi",OPPO:"oppo",HUAWEI:"huawei",INFINIX:"infinix",MOTOROLA:"motorola",ANDROID:"android",QOALA:"shield",TELKOMSEL:"telkomsel",XL:"xl",INDOSAT:"indosat"};
 function RetailBrandLogo({brand,size=22,light=false}:{brand:string,size?:number,light?:boolean}){
@@ -146,9 +147,7 @@ function StoreTraffic({transactions,isAdmin,salesId,salesName,isDark}:{transacti
   <p className="text-xs text-slate-400">{loading?"Memuat traffic...":"Hijau: sudah diinput · Abu-abu: belum diinput"} · {isAdmin?"Admin dapat koreksi dengan password khusus":"Staff dapat input tanggal yang belum terisi"}</p>
  </section>
 }
-export const UploadRawSalesModal = ({ isOpen, onClose }: any) => {
-  return null;
-};
+export const UploadRawSalesModal = RawSalesUpload;
 
 type MenuTab = 
   | "store-overview"
@@ -2892,15 +2891,15 @@ Indosat IM3 : ${isatText}`;
               </button>
             </div>
 
-            <button
+            {currentSalesId===ADMIN_ID&&<button
               onClick={() => setUploadModalOpen(true)}
               className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent active:scale-[0.98]"
             >
               <div className="w-7 h-7 rounded-lg bg-cyan-500 shadow-md shadow-cyan-500/30 flex items-center justify-center text-xs shrink-0 text-white">
-                📤
+                <Receipt size={16}/>
               </div>
               <span>Upload Bukti RAW</span>
-            </button>
+            </button>}
           </nav>
 
           <div className="pt-4 border-t border-inherit space-y-2 shrink-0">
@@ -5092,8 +5091,8 @@ return <div className="space-y-5">
       <UploadRawSalesModal
         isOpen={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
-        selectedInvoice=""
-        defaultSalesName="Store Leader Admin"
+        isAdmin={currentSalesId===ADMIN_ID}
+        isDark={isDark}
       />
     </div>
   );
