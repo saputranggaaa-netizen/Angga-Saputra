@@ -1,3 +1,4 @@
+import reviewIntelligence from "../server/google-review-intelligence";
 import {createSign,randomUUID,timingSafeEqual} from "node:crypto";
 const spreadsheet="1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 const tab="'CUSTOMER ENGAGEMENT'";
@@ -38,6 +39,7 @@ async function allRows(){
  return (d.values||[]).slice(1).filter((v:any[])=>v[0]).map((v:any[])=>({id:v[0],date:v[1],salesId:v[2],salesName:v[3],category:v[4],qty:Number(v[5])||0,enteredBy:v[6],createdAt:v[7],status:v[8]||"Active",updatedAt:v[9]}));
 }
 export default async function handler(req:any,res:any){
+ if(req.method==="GET"&&req.query?.view==="google-reviews")return reviewIntelligence(req,res);
  res.setHeader("Cache-Control","no-store");
  try{
   if(req.method==="GET")return res.status(200).json({rows:(await allRows()).filter((r:any)=>r.status!=="Deleted").sort((a:any,b:any)=>String(b.createdAt).localeCompare(String(a.createdAt)))});
