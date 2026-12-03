@@ -180,24 +180,27 @@ async function parseFile(filename:unknown,encoded:unknown){
  const rows:Cell[][]=input.map(row=>[0,1,2].map(i=>{const x=row[i];if(x===null||x===undefined||x==="")return null;if(typeof x==="string"){if(x.length>500)throw Error("Isi sel terlalu panjang.");return x}if(numeric(x))return x;throw Error("Jenis sel tidak didukung.")}));
  while(rows.length&&rows[rows.length-1].every(x=>x===null))rows.pop();
  const date=iso(rows[0]?.[0]);if(!date||rows[0][1]!==null||rows[0][2]!==null)throw Error("Baris A1 harus berisi tanggal laporan DD-MM-YYYY.");
- let staff=0,products=0,transactions=0,grand:number|null=null,subtotal=0,hasStaff=false,hasProduct=false,groupTotal=0,groupTransactions=0,staffId="";
+ let staff=0,products=0,transactions=0,grand:number|null=null,subtotal=0,hasStaff=false,hasProduct=false,groupTotal=0,groupTransactions=0,staffId="",activeDate=date,dayTransactions=0;
+ const dates=new Set<string>([date]),staffIds=new Set<string>();
  const invoices=new Set<string>();
  for(let i=1;i<rows.length;i++){
   const [a,b,c]=rows[i],v=str(a),line=i+1;
   if(a===null&&b===null&&c===null)continue;
   if(/^Page\s*:\s*\d+\s+of\s+\d+\s*$/i.test(v)&&b===null&&c===null){continue}
   if(grand!==null)throw Error("Ada transaksi setelah Grand Total (baris "+line+").");
-  if(/^\d{6,12}\s*\/\s*\S/.test(v)&&b===null&&c===null){if(hasStaff)throw Error("Subtotal staff belum lengkap sebelum baris "+line+".");hasStaff=true;hasProduct=false;staff++;groupTotal=0;groupTransactions=0;staffId=v.split("/")[0].trim();continue}
+  const nextDate=b===null&&c===null?iso(a):"";
+  if(nextDate){if(hasStaff)throw Error("Subtotal staff belum lengkap sebelum tanggal pada baris "+line+".");if(!dayTransactions)throw Error("Blok tanggal sebelumnya tidak berisi transaksi (baris "+line+").");if(nextDate<activeDate||dates.has(nextDate))throw Error("Tanggal berulang atau tidak berurutan pada baris "+line+".");dates.add(nextDate);activeDate=nextDate;dayTransactions=0;hasProduct=false;continue;}
+  if(/^\d{6,12}\s*\/\s*\S/.test(v)&&b===null&&c===null){if(hasStaff)throw Error("Subtotal staff belum lengkap sebelum baris "+line+".");hasStaff=true;hasProduct=false;staff++;groupTotal=0;groupTransactions=0;staffId=v.split("/")[0].trim();staffIds.add(staffId);continue}
   if(/^Total\s+For\b/i.test(v)&&numeric(b)&&c===null){if(!hasStaff||!groupTransactions||!new RegExp("^Total\\s+For\\s+"+staffId+"\\s*/","i").test(v)||Math.abs(b-groupTotal)>1)throw Error("Subtotal staff tidak cocok pada baris "+line+".");subtotal+=b;hasStaff=false;hasProduct=false;continue}
   if(/^Grand\s+Total\s*:/i.test(v)&&numeric(b)&&c===null){if(hasStaff)throw Error("Subtotal staff terakhir belum lengkap.");grand=b;continue}
   if(hasStaff&&typeof a==="string"&&v&&typeof b==="string"&&str(b)&&c===null){hasProduct=true;products++;continue}
-  if(hasStaff&&hasProduct&&numeric(a)&&/^[0-9]{5,20}$/.test(str(b))&&numeric(c)){rows[i][1]=str(b);transactions++;groupTransactions++;invoices.add(str(b));groupTotal+=c;continue}
+  if(hasStaff&&hasProduct&&numeric(a)&&/^[0-9]{5,20}$/.test(str(b))&&numeric(c)){rows[i][1]=str(b);transactions++;dayTransactions++;groupTransactions++;invoices.add(str(b));groupTotal+=c;continue}
   throw Error("Format Salespersonwise tidak dikenali pada baris "+line+".");
  }
- if(!staff||!products||!transactions||grand===null||Math.abs(grand-subtotal)>1)throw Error("Laporan tidak lengkap atau Grand Total tidak sesuai jumlah subtotal.");
+ if(!staff||!products||!transactions||!dayTransactions||grand===null||Math.abs(grand-subtotal)>1)throw Error("Laporan tidak lengkap atau Grand Total tidak sesuai jumlah subtotal.");
  const pages=rows.map(r=>str(r[0]).match(/^Page\s*:\s*(\d+)\s+of\s+(\d+)\s*$/i)).filter(Boolean) as RegExpMatchArray[];
  if(!pages.length||Number(pages.at(-1)![1])!==Number(pages.at(-1)![2])||new Set(pages.map(p=>Number(p[1]))).size!==Number(pages.at(-1)![2]))throw Error("Halaman laporan tidak lengkap.");
- return {rows,date,staff,products,transactions,invoices:invoices.size,grand,filename:filename.replace(/[\r\n]/g," ").slice(0,180),fileHash:createHash("sha256").update(bytes).digest("hex")};
+ return {rows,date,endDate:activeDate,dates:[...dates],staff:staffIds.size,staffGroups:staff,products,transactions,invoices:invoices.size,grand,filename:filename.replace(/[\r\n]/g," ").slice(0,180),fileHash:createHash("sha256").update(bytes).digest("hex")};
 }
 async function current(access:string){
  const params=new URLSearchParams({ranges:"'"+TAB+"'!M1",includeGridData:"true",fields:"sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),data(rowData(values(note))))"});
@@ -209,11 +212,12 @@ async function current(access:string){
  const rows:Cell[][]=Array.isArray(d.values)?d.values:[];
  if(rows.some(r=>r.some(c=>typeof c==="string"&&c.startsWith("="))))throw Error("Kolom tujuan M–O berisi formula. Replace diblokir.");
  let lastUpload:any=null;try{const parsed=JSON.parse(note);if(parsed?.kind==="qf01-saleswise-upload")lastUpload=parsed}catch{}
- return {n,rows,revision:sha({rows,n,note}),date:iso(rows[0]?.[0]),lastUpload};
+ const dates=[...new Set(rows.filter(r=>!str(r[1])&&!str(r[2])).map(r=>iso(r[0])).filter(Boolean))].sort();
+ return {n,rows,revision:sha({rows,n,note}),date:dates[0]||"",endDate:dates.at(-1)||"",dates,lastUpload};
 }
 async function handleRawRequest(req:any,res:any){
  try{
-  if(req.method==="GET"){const access=await token(),old=await current(access);return res.status(200).json({date:old.date,rows:old.rows.length,lastUpload:old.lastUpload})}
+  if(req.method==="GET"){const access=await token(),old=await current(access);return res.status(200).json({date:old.date,endDate:old.endDate,rows:old.rows.length,lastUpload:old.lastUpload})}
   if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
   const body=req.body??{};
   if(!["preview","replace","backup"].includes(body.action))return res.status(400).json({error:"Tindakan tidak valid"});
@@ -221,16 +225,18 @@ async function handleRawRequest(req:any,res:any){
   if(body.action==="backup")return res.status(200).json({rows:old.rows,date:old.date,revision:old.revision});
   const f=await parseFile(body.filename,body.data);
   if(f.rows.length>old.n)throw Error("Baris laporan melebihi kapasitas sheet.");
-  if(old.date&&f.date<old.date)throw Error("Tanggal laporan lebih lama dari RAW aktif; replace ditolak.");
+  if(old.date&&f.date<old.date)throw Error("Tanggal awal laporan lebih lama dari RAW aktif; replace ditolak.");
+  if(old.endDate&&f.endDate<old.endDate)throw Error("Tanggal akhir laporan lebih lama dari RAW aktif; replace ditolak.");
+  const missing=old.dates.filter(d=>!f.dates.includes(d));if(missing.length)throw Error("Laporan baru tidak mencakup tanggal RAW aktif: "+missing.slice(0,5).join(", ")+". Gunakan laporan kumulatif agar histori tidak terhapus.");
   const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  if(f.date>today)throw Error("Tanggal laporan melebihi hari ini.");
+  if(f.endDate>today)throw Error("Tanggal laporan melebihi hari ini.");
   const revision=sha({old:old.revision,file:f.fileHash});
-  if(body.action==="preview")return res.status(200).json({ok:true,revision,date:f.date,filename:f.filename,rows:f.rows.length,staff:f.staff,products:f.products,transactions:f.transactions,invoices:f.invoices,grand:f.grand,preview:f.rows.slice(0,20),currentDate:old.date,currentRows:old.rows.length,lastUpload:old.lastUpload});
+  if(body.action==="preview")return res.status(200).json({ok:true,revision,date:f.date,endDate:f.endDate,dates:f.dates,staffGroups:f.staffGroups,filename:f.filename,rows:f.rows.length,staff:f.staff,products:f.products,transactions:f.transactions,invoices:f.invoices,grand:f.grand,preview:f.rows.slice(0,20),currentDate:old.date,currentEndDate:old.endDate,currentRows:old.rows.length,lastUpload:old.lastUpload});
   if(body.confirm!=="REPLACE RAW"||body.revision!==revision)return res.status(409).json({error:"Data RAW atau file berubah. Preview ulang sebelum konfirmasi."});
   // Single atomic batch: only M:O user-entered values and M1 upload note are changed.
   // Leaving rows after the incoming data blank removes old RAW tails without touching formulas A:L.
   const cells=f.rows.map(row=>({values:row.map(v=>v===null?{}:{userEnteredValue:typeof v==="number"?{numberValue:v}:{stringValue:v}})}));
-  const stamp={kind:"qf01-saleswise-upload",at:new Date().toISOString(),filename:f.filename,date:f.date,rows:f.rows.length,transactions:f.transactions,grand:f.grand};
+  const stamp={kind:"qf01-saleswise-upload",at:new Date().toISOString(),filename:f.filename,date:f.date,endDate:f.endDate,dates:f.dates,rows:f.rows.length,transactions:f.transactions,grand:f.grand};
   await google(access,":batchUpdate",{requests:[{updateCells:{range:{sheetId:SHEET_ID,startRowIndex:0,endRowIndex:old.n,startColumnIndex:12,endColumnIndex:15},rows:cells,fields:"userEnteredValue"}},{updateCells:{start:{sheetId:SHEET_ID,rowIndex:0,columnIndex:12},rows:[{values:[{note:JSON.stringify(stamp)}]}],fields:"note"}}]});
   return res.status(200).json({ok:true,lastUpload:stamp});
  }catch(e){return res.status(400).json({error:e instanceof Error?e.message:"Gagal memproses Salespersonwise"})}
