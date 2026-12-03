@@ -12,7 +12,9 @@ for(const row of (stockRows||[]).slice(2)){
   const description=str(row[4]);
   const match=description.match(/^\s*([^\s]+)\s+\/\s+/);
   const article=match?.[1]?.trim().toUpperCase()||"";
-  const qty=Number(str(row[7]).replace(/,/g,""));
+  const qtyText=str(row[7]).replace(/,/g,"").trim();
+  if(!qtyText)continue; // Blank quantity is unknown, never verified zero.
+  const qty=Number(qtyText);
   if(!article||!Number.isFinite(qty))continue;
   const brand=str(row[0]), category=str(row[2]).toUpperCase(), subtype=str(row[3]);
   const name=description.replace(/^\s*[^\s]+\s+\/\s+/,"").trim();
