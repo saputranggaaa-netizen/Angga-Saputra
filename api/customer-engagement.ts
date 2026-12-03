@@ -2,6 +2,14 @@ import {createSign,randomUUID,timingSafeEqual} from "node:crypto";
 const spreadsheet="1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 const tab="'CUSTOMER ENGAGEMENT'";
 const clean=(s:any)=>String(s??"").trim().slice(0,120);
+const normalizeCategory=(s:unknown):string|undefined=>{
+ const key=String(s??"").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g,"").trim().toLowerCase().replace(/[\s_-]+/g," ");
+ if(key==="cx")return "CX";
+ if(["new member","anggota baru","member baru"].includes(key))return "New Member";
+ if(["google review","ulasan google","review google"].includes(key))return "Google Review";
+ return undefined;
+};
+const pending=new Map<string,{fingerprint:string;work:Promise<any>}>();
 const safe=(a:any,b:any)=>{const x=Buffer.from(String(a||"")),y=Buffer.from(String(b||""));return x.length===y.length&&timingSafeEqual(x,y)};
 const b64=(v:any)=>Buffer.from(typeof v==="string"?v:JSON.stringify(v)).toString("base64url");
 let cached:{token:string,until:number}|null=null;
@@ -34,19 +42,38 @@ export default async function handler(req:any,res:any){
  try{
   if(req.method==="GET")return res.status(200).json({rows:(await allRows()).filter((r:any)=>r.status!=="Deleted").sort((a:any,b:any)=>String(b.createdAt).localeCompare(String(a.createdAt)))});
   if(req.method==="POST"){
-   const {date,salesId,salesName,category,qty,enteredBy}=req.body||{};
+   const {date,salesId,salesName,category,qty,enteredBy,requestId}=req.body||{};
+   const canonicalCategory=normalizeCategory(category);
    const normalizedDate=clean(date), normalizedSalesId=clean(salesId), normalizedEnteredBy=clean(enteredBy), normalizedName=clean(salesName);
    const validId=(v:string)=>/^[A-Za-z0-9][A-Za-z0-9._@-]{0,119}$/.test(v);
    // Staff identifiers may be alphanumeric in the source sheet; do not require only digits.
    if(!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate))return res.status(400).json({error:"Tanggal aktivitas tidak valid"});
    if(!validId(normalizedSalesId))return res.status(400).json({error:"Sales ID staf tidak valid"});
    if(!normalizedName)return res.status(400).json({error:"Nama staf tidak ditemukan. Muat ulang data staf."});
-   if(!["CX","New Member","Google Review"].includes(category))return res.status(400).json({error:"Kategori aktivitas tidak valid"});
+   if(!canonicalCategory)return res.status(400).json({error:"Kategori aktivitas tidak valid. Pilih CX, New Member / Anggota Baru, atau Google Review / Ulasan Google."});
    if(!Number.isSafeInteger(qty)||qty<1||qty>10000)return res.status(400).json({error:"Jumlah harus berupa angka 1–10.000"});
    if(!validId(normalizedEnteredBy))return res.status(400).json({error:"ID pengguna login tidak valid. Silakan login ulang."});
-   const row={id:randomUUID(),date:normalizedDate,salesId:normalizedSalesId,salesName:normalizedName,category,qty,enteredBy:normalizedEnteredBy,createdAt:new Date().toISOString(),status:"Active"};
-   await sheets("POST",tab+"!A:J",{values:[[row.id,row.date,row.salesId,row.salesName,row.category,row.qty,row.enteredBy,row.createdAt,row.status,""]]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS");
-   return res.status(201).json({row});
+   const requestKey=requestId==null?randomUUID():String(requestId).toLowerCase();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestKey))return res.status(400).json({error:"ID pengiriman tidak valid"});
+   const row={id:requestKey,date:normalizedDate,salesId:normalizedSalesId,salesName:normalizedName,category:canonicalCategory,qty,enteredBy:normalizedEnteredBy,createdAt:new Date().toISOString(),status:"Active"};
+   const fingerprint=(v:any)=>JSON.stringify([String(v.date),String(v.salesId),String(v.salesName),v.category,Number(v.qty),String(v.enteredBy)]);
+   const key=fingerprint(row),existing=pending.get(requestKey);
+   if(existing&&existing.fingerprint!==key)return res.status(409).json({error:"ID pengiriman sudah digunakan untuk isian lain"});
+   if(existing){const result=await existing.work;return res.status(result.status).json(result.body);}
+   const work=(async()=>{
+    if(requestId!=null){
+     const previous=(await allRows()).find(v=>v.id===requestKey);
+     if(previous){
+      if(previous.status==="Deleted"||fingerprint(previous)!==key)return {status:409,body:{error:"ID pengiriman sudah digunakan. Muat ulang formulir."}};
+      return {status:200,body:{row:previous,replayed:true}};
+     }
+    }
+    await sheets("POST",tab+"!A:J",{values:[[row.id,row.date,row.salesId,row.salesName,row.category,row.qty,row.enteredBy,row.createdAt,row.status,""]]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS");
+    return {status:201,body:{row}};
+   })();
+   pending.set(requestKey,{fingerprint:key,work});
+   try{const result=await work;return res.status(result.status).json(result.body);}
+   finally{pending.delete(requestKey);}
   }
   if(req.method==="DELETE"){
    if(!process.env.ADMIN_ACCESS_LOG_PASSWORD||!safe(req.headers["x-admin-access-password"],process.env.ADMIN_ACCESS_LOG_PASSWORD))return res.status(403).json({error:"Admin authorization required"});
