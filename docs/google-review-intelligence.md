@@ -1,0 +1,5 @@
+# Google Review Intelligence QF01
+
+Preview read-only. No changes to sales or engagement sheets. Configure server-side Vercel variables for the exact store; confirm the Maps link maps to the same location before enabling.
+
+Business Profile: GBP_CLIENT_ID, GBP_CLIENT_SECRET, GBP_REFRESH_TOKEN, GBP_ACCOUNT_ID, GBP_LOCATION_ID (numeric IDs). OAuth must be approved and authorized by an owner/manager with business.manage scope. Optional fallback: GOOGLE_PLACES_API_KEY, GOOGLE_REVIEW_PLACE_ID. Places only supplies current rating/count. No review content, reviewer identity or API credentials returned by the endpoint; no persistent copies of Google data. Report numbers from existing Customer Engagement. API does not infer staff attribution. No WhatsApp automatic sends, scheduled polling, historical overall rating snapshots, or complaint text processing in V1. Refresh manually; manual comparison is session-only. Review counts restricted to complete pagination, currently published reviews by creation date. Historical removals cannot be reconstructed. Google data terms apply.
