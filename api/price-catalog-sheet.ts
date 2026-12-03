@@ -22,9 +22,11 @@ for(const row of (stockRows||[]).slice(2)){
   if(category!=="DEVICES"||/\b(DEMO|DUMMY|DISPLAY|MOCKUP|SAMPLE|NFS)\b/i.test(name))continue;
   stockByArticle.set(article,(stockByArticle.get(article)||0)+qty);
   const previous=stockProductsByArticle.get(article);
+  const barcode=str(row[5]).replace(/\s+/g,"");
+  const barcodes=[...new Set([...(previous?.barcodes||[]),...(/^\d{8,14}$/.test(barcode)?[barcode]:[])])];
   stockProductsByArticle.set(article,{
     source:"Stock",brand:brand||"Unknown",article,name,category:subtype||"Devices",
-    stock:(previous?.stock||0)+qty,normal:null,price:null,installment12:null,
+    stock:(previous?.stock||0)+qty,barcodes,normal:null,price:null,installment12:null,
     installment24:null,promo:"",bundling:null,cashBundling:null,
     updated:"Google Sheets · Stock Position Report"
   });
