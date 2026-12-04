@@ -2958,6 +2958,7 @@ Indosat IM3 : ${isatText}`;
           ))}
         </nav>
         <div className="shrink-0 mx-3 mb-3 p-2.5 rounded-2xl border border-white/80 dark:border-white/15 bg-white/60 dark:bg-white/10 shadow-lg space-y-2">
+          {currentSalesId===ADMIN_ID&&<button type="button" onClick={()=>{setMobileDrawerOpen(false);setUploadModalOpen(true)}} className="w-full min-h-[44px] rounded-xl border border-sky-300/80 dark:border-sky-500/40 bg-white/85 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 shadow-sm flex items-center justify-center gap-2 text-sm font-semibold"><Receipt size={18}/> Upload Sales RAW</button>}
           <button type="button" onClick={()=>{setMobileDrawerOpen(false);setPptxConfigOpen(true)}} disabled={isExportingPptx} className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#647c9d] to-[#263c5a] text-white shadow-md flex items-center justify-center gap-2 text-sm font-semibold disabled:opacity-60"><Presentation size={17}/>{isExportingPptx?"Membuat Slide...":"Export PPTX"}</button>
           <div className="flex gap-2">
             <button type="button" onClick={toggleTheme} className="flex-1 min-h-[42px] rounded-xl bg-white/60 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center justify-center gap-2">{isDark?<Sun size={16}/>:<Moon size={16}/>} {isDark?"Light":"Dark"}</button>
