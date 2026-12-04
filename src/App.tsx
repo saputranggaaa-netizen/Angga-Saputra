@@ -2648,7 +2648,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesId === ADMIN_ID ? [{ id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesId === ADMIN_ID ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
@@ -2877,7 +2877,7 @@ Indosat IM3 : ${isatText}`;
                   {navGroupItems(group).map(item => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
-                    return <button key={item.id} type="button" aria-current={active ? "page" : undefined} onClick={() => setActiveTab(item.id as MenuTab)} className={navItemClass(active,false)}>
+                    return <button key={item.id} type="button" aria-current={active ? "page" : undefined} onClick={() => {if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);}} className={navItemClass(active,false)}>
                       <Icon size={19} strokeWidth={1.8} className="shrink-0"/><span className="truncate flex-1">{item.label}</span>
                       {active && <span className="h-4 w-[3px] rounded-full bg-sky-600 dark:bg-sky-400"/>}
                     </button>;
@@ -2897,15 +2897,7 @@ Indosat IM3 : ${isatText}`;
               </button>
             </div>
 
-            {currentSalesId===ADMIN_ID&&<button
-              onClick={() => setUploadModalOpen(true)}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent active:scale-[0.98]"
-            >
-              <div className="w-7 h-7 rounded-lg bg-cyan-500 shadow-md shadow-cyan-500/30 flex items-center justify-center text-xs shrink-0 text-white">
-                <Receipt size={16}/>
-              </div>
-              <span>Upload Bukti RAW</span>
-            </button>}
+
           </nav>
 
           <div className="pt-4 border-t border-inherit space-y-2 shrink-0">
@@ -2951,13 +2943,13 @@ Indosat IM3 : ${isatText}`;
         <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 custom-scrollbar" aria-label="Menu utama">
           {navGroups.filter(group=>navGroupItems(group).some(item=>item.label.toLowerCase().includes(mobileMenuSearch.trim().toLowerCase()))).map(group => (
             <div key={group} className="mb-2 rounded-2xl border border-white/80 dark:border-white/10 bg-white/45 dark:bg-white/5 p-1.5">
-              <button type="button" aria-expanded={(mobileOpenGroup===group||!!mobileMenuSearch.trim())} onClick={()=>setMobileOpenGroup(prev=>prev===group?"":group)} className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400 dark:text-slate-400">
-                <span className="flex items-center gap-2">{group==="Dashboard"?<LayoutDashboard size={16}/>:group==="Operations"?<Layers size={16}/>:<ListChecks size={16}/>} {group}</span><ChevronDown size={14} className={`transition-transform duration-200 ${mobileOpenGroup===group||mobileMenuSearch.trim()?"":"-rotate-90"}`}/>
+              <button type="button" aria-expanded={(!collapsedNavGroups.includes(group)||!!mobileMenuSearch.trim())} onClick={()=>toggleNavGroup(group)} className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400 dark:text-slate-400">
+                <span className="flex items-center gap-2">{group==="Dashboard"?<LayoutDashboard size={16}/>:group==="Operations"?<Layers size={16}/>:<ListChecks size={16}/>} {group}</span><ChevronDown size={14} className={`transition-transform duration-200 ${!collapsedNavGroups.includes(group)||mobileMenuSearch.trim()?"":"-rotate-90"}`}/>
               </button>
-              {!collapsedNavGroups.includes(group) && <div className="space-y-1">
+              {(!collapsedNavGroups.includes(group)||!!mobileMenuSearch.trim()) && <div className="space-y-1">
                 {navGroupItems(group).filter(item=>item.label.toLowerCase().includes(mobileMenuSearch.trim().toLowerCase())).map(item=>{
                   const Icon=item.icon;const active=activeTab===item.id;
-                  return <button key={item.id} type="button" aria-current={active?"page":undefined} onClick={()=>{setActiveTab(item.id as MenuTab);setMobileDrawerOpen(false)}} className={`w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors duration-200 active:scale-[0.99] ${active?"bg-[#d3dfef] text-[#263c5a] dark:bg-[#344c6d] dark:text-white shadow-sm font-bold":"text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 font-medium"}`}>
+                  return <button key={item.id} type="button" aria-current={active?"page":undefined} onClick={()=>{if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);setMobileDrawerOpen(false)}} className={`w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors duration-200 active:scale-[0.99] ${active?"bg-[#d3dfef] text-[#263c5a] dark:bg-[#344c6d] dark:text-white shadow-sm font-bold":"text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 font-medium"}`}>
                     <span className={`shrink-0 rounded-lg p-2 border border-white/60 dark:border-white/10 ${active?"bg-[#344e71] text-white dark:bg-[#5b7597]":"bg-[#e5ebf3] text-[#536b8c] dark:bg-[#2a3648] dark:text-[#a8bfd9]"}`}><Icon size={18} strokeWidth={1.8}/></span><span className="flex-1 min-w-0 break-words">{item.label}</span>{active&&<ChevronDown size={15} className="-rotate-90 shrink-0"/>}
                   </button>
                 })}
