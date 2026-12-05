@@ -45,6 +45,13 @@ export default async function handler(req:any,res:any){
     activityRows:[["Timestamp","Session ID","Sales ID","Nama Sales","Event","Active Seconds","Tab Status"],...activity.slice(-3000)]
    });
   }
+  if(req.body?.action==="staff-profile"){
+   const id=String(req.body?.salesId||"").trim();
+   if(!/^\d{4,20}$/.test(id))return res.status(400).json({error:"Sales ID tidak valid"});
+   const directory=JSON.parse(process.env.STAFF_DIRECTORY_JSON||"{}");
+   const name=Object.prototype.hasOwnProperty.call(directory,id)&&typeof directory[id]==="string"?directory[id].trim():"";
+   return res.status(200).json({name:name||null});
+  }
   const {salesId,salesName,event,sessionId,activeSeconds,tabStatus}=req.body||{};
   if(!/^\d{4,20}$/.test(String(salesId||""))||!clean(salesName))return res.status(400).json({error:"Sales ID tidak valid"});
   const now=new Date();

@@ -984,9 +984,17 @@ export default function DigiplusOperationalEngine() {
   useEffect(() => {
     if (!currentSalesId) return;
     const match = transactions.find(t => String(t.salesId).trim() === currentSalesId && t.salesName?.trim());
-    const name = match?.salesName?.trim() || (currentSalesId === ADMIN_ID ? "Store Leader" : "Staff");
-    setCurrentSalesName(name);
-    localStorage.setItem("digi_ops_name", name);
+    let active=true;
+    const known=match?.salesName?.trim();
+    const applyName=(name:string)=>{if(!active)return;setCurrentSalesName(name);localStorage.setItem("digi_ops_name",name)};
+    if(known || currentSalesId===ADMIN_ID)applyName(known||"Store Leader");
+    else {
+      void lookupStaffName(currentSalesId).then(name=>{
+        const cached=localStorage.getItem("digi_ops_user")===currentSalesId?localStorage.getItem("digi_ops_name"):"";
+        applyName(name||cached||"Staff");
+      });
+    }
+    return ()=>{active=false};
   }, [currentSalesId, transactions]);
 
   const applyTheme = (mode: ThemeMode) => {
@@ -1010,6 +1018,15 @@ export default function DigiplusOperationalEngine() {
     fetchLiveGoogleSheets();
   };
 
+  const lookupStaffName = async (id:string):Promise<string> => {
+    try {
+      const response=await fetch("/api/access-log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"staff-profile",salesId:id})});
+      if(!response.ok)return "";
+      const result=await response.json();
+      return typeof result.name==="string"?result.name.trim():"";
+    } catch {return "";}
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (salesIdInput.trim() !== ADMIN_ID && passwordInput !== "Welcome@123") {
@@ -1024,7 +1041,7 @@ export default function DigiplusOperationalEngine() {
 
     if(cleanId===ADMIN_ID){try{const r=await fetch("/api/admin-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:passwordInput})});const contentType=r.headers.get("content-type")||"";const d=contentType.includes("application/json")?await r.json():null;if(!r.ok||!d?.admin){setLoginErr(d?.error||(r.status===404?"API login admin belum tersedia pada deployment ini":`Autentikasi admin gagal (HTTP ${r.status}). Periksa konfigurasi Vercel.`));return}}catch{setLoginErr("Tidak dapat menghubungi API login admin. Periksa koneksi atau konfigurasi deployment.");return}}
     const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
-    const detectedName = match?.salesName?.trim() || (cleanId === ADMIN_ID ? "Store Leader" : "Staff");
+    const detectedName = cleanId === ADMIN_ID ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || await lookupStaffName(cleanId) || "Staff");
 
     localStorage.setItem("digi_ops_user", cleanId);
     localStorage.setItem("digi_ops_name", detectedName);
@@ -4058,7 +4075,7 @@ Indosat IM3 : ${isatText}`;
 
               {/* CUSTOMER ENGAGEMENT TRACKER */}
 {activeTab==="customer-engagement"&&(()=>{
-const people=new Map<string,string>();transactions.forEach(t=>{if(t.salesId&&t.salesName)people.set(t.salesId,t.salesName)});
+const people=new Map<string,string>();transactions.forEach(t=>{if(t.salesId&&t.salesName)people.set(t.salesId,t.salesName)});if(currentSalesId&&currentSalesId!==ADMIN_ID&&currentSalesName&&currentSalesName!=="Staff"&&!people.has(currentSalesId))people.set(currentSalesId,currentSalesName);
 const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const from=engPeriod==="today"?now:engPeriod==="week"?(()=>{const d=new Date(now+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)})():now.slice(0,7)+"-01";
 const within=(d:string)=>d>=from&&d<=now;
