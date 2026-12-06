@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
+    "build": "node -e \"if(process.env.VERCEL_ENV==='preview'){const s=process.env.ADMIN_SESSION_SECRET||process.env.PRICE_LIST_UPLOAD_ADMIN_KEY||'';const p=process.env.ADMIN_ACCESS_LOG_PASSWORD||'';if(s.length<20||p.length<12||s===p){console.error('Preview authentication configuration invalid');process.exit(1)}}\" && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
