@@ -261,16 +261,19 @@ const listing=await fetch(base+"models?pageSize=100",{headers});
 if(!listing.ok)return res.status(502).json({error:"Gemini model discovery gagal (HTTP "+listing.status+")"});
 const available=(await listing.json()).models||[];
 const models=available.filter((m:any)=>m.supportedGenerationMethods?.includes("generateContent")&&/^models\/gemini-/.test(m.name)&&/flash|pro/.test(m.name)&&!/embedding|image|audio|tts|live|robot|computer|preview|experimental|exp-/.test(m.name));
-const preferred=process.env.PROMO_AI_MODEL||"gemini-2.5-flash";
-models.sort((a:any,b:any)=>Number(b.name==="models/"+preferred)-Number(a.name==="models/"+preferred)||Number(/flash/.test(b.name))-Number(/flash/.test(a.name))||b.name.localeCompare(a.name,undefined,{numeric:true}));
+const preferred=process.env.PROMO_AI_MODEL||"";
+const rank=(m:any)=>{const n=m.name;return (preferred&&n==="models/"+preferred?100:0)+(mime==="text/plain"?(/flash-lite/.test(n)?40:/flash/.test(n)?30:0):(/flash-lite/.test(n)?30:/flash/.test(n)?40:0))};
+models.sort((a:any,b:any)=>rank(b)-rank(a)||b.name.localeCompare(a.name,undefined,{numeric:true}));
 if(!models.length)return res.status(503).json({error:"Tidak ada model Gemini multimodal yang tersedia untuk API Key ini"});
-let response:Response|undefined;
+let response:Response|undefined;const attempts:string[]=[];let quota=false;
 for(const m of models.slice(0,4)){
 response=await fetch(base+m.name+":generateContent",{method:"POST",headers,body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:"application/json",temperature:0}})});
 if(response.ok)break;
-if(![404,400].includes(response.status))break;
+attempts.push(m.name.replace("models/","")+": "+response.status);
+if(response.status===429){quota=true;continue}
+if(![404,400,503].includes(response.status))break;
 }
-if(!response?.ok)return res.status(502).json({error:"AI provider gagal (HTTP "+(response?.status||0)+"). Periksa akses model, kuota dan konfigurasi Google AI Studio."});
+if(!response?.ok)return res.status(quota?429:502).json({error:(quota?"Kuota Gemini tidak tersedia pada model yang dicoba. Periksa Rate Limits project atau tunggu reset. ":"AI provider gagal. ")+attempts.join(" | ")});
 const out=await response.json();const parsed=JSON.parse(out.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"{}");
 if(!Array.isArray(parsed.programs)||!parsed.programs.length)return res.status(422).json({error:"Tidak ada program yang dapat diekstrak"});
 const programs=parsed.programs.slice(0,100).map((p:any)=>({brand:str(p.brand,60),name:str(p.name,160),price:p.restricted?"":money(p.price),normalPrice:p.restricted?"":money(p.normalPrice),start:validDate(p.start)?p.start:"",end:validDate(p.end)?p.end:"",summary:str(p.summary,500),bank:str(p.bank,250),terms:str(p.terms,3000),restricted:p.restricted===true,warnings:Array.isArray(p.warnings)?p.warnings.map((w:any)=>str(w,500)).slice(0,20):[],benefits:Array.isArray(p.benefits)?p.benefits.slice(0,30).map((b:any)=>({type:str(b.type,60),bank:str(b.bank,100),amount:str(b.amount,300),tenor:str(b.tenor,100),minimum:str(b.minimum,100),terms:str(b.terms,1000)})):[]}));
