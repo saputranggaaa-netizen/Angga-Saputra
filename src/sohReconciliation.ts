@@ -16,6 +16,7 @@ const variantComplete=(p:Identity)=>{
  // Exact identifiers do not need these fields. Other names remain review-only.
  return /\b\d+(?:GB|TB)\b/.test(n)&&/\b(BLACK|WHITE|BLUE|SILVER|GOLD|GRAY|GREY|GREEN|PURPLE|PINK|RED|ORANGE|YELLOW|BEIGE|BROWN|TITANIUM|BURGUNDY|BURGUN|GLACIER|MIDNIGHT|STARLIGHT|TEAL|LAVENDER|GRAPHITE|CREAM|NAVY|MINT|CORAL|DESERT|NATURAL|SKY|CITRUS)\b/.test(n);
 };
+export const strictVariant=(a:Identity,b:Identity)=>!!a.brand&&named(a)===named(b)&&variantComplete(a)&&variantComplete(b);
 const add=(m:Map<string,Identity[]>,k:string,p:Identity)=>{if(!k)return;const a=m.get(k)||[];if(!a.some(x=>articleKey(x.article)===articleKey(p.article)))m.set(k,[...a,p])};
 const sameBrand=(a:Identity,b:Identity)=>!!brandKey(a.brand)&&brandKey(a.brand)===brandKey(b.brand);
 const usable=(p:Identity)=>p.stock!==null&&p.stock!==undefined&&Number.isFinite(Number(p.stock))&&Number(p.stock)>=0;
@@ -56,8 +57,8 @@ export function reconcileStock(sales:Identity[],stocks:Identity[],catalog:Identi
   }
   if(namedHits.length){review(x,"Nama identik, varian/identitas belum cukup unik",namedHits);continue}
   const catalogHit=(catalogArticle.get(compact(k))??[]).some(p=>catalog.includes(p));
-  const candidates=suggestions(x);
-  review(x,candidates.length?"Nama mirip; cek model, kapasitas, warna dan SAP Article":catalogHit?"Terdaftar di Price List, tidak tercantum dalam SOH":"Tidak tercantum dalam laporan SOH",candidates);
+  const candidates=suggestions(x).filter(p=>strictVariant(x,p));
+  review(x,candidates.length?"Varian identik; verifikasi SAP Article":catalogHit?"Terdaftar di Price List, tidak tercantum dalam SOH":"Tidak tercantum dalam laporan SOH",candidates);
  }
  // Reject multiple distinct sales aliases to one stock SKU unless the match is exact.
  const groups=new Map<string,string[]>();
