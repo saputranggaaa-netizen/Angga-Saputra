@@ -648,6 +648,9 @@ export default function DigiplusOperationalEngine() {
   const [staffLeaderboardShowAll,setStaffLeaderboardShowAll] = useState(false);
   const [staffExpandedDetail, setStaffExpandedDetail] = useState<string | null>(null);
   const [matrixLob,setMatrixLob]=useState<string>("");
+  const [displayDensity,setDisplayDensity]=useState(()=>{try{return localStorage.getItem("dg-density")||"Comfortable"}catch{return "Comfortable"}});
+  const [desktopCollapsed,setDesktopCollapsed]=useState(()=>{try{return localStorage.getItem("dg-sidebar-collapsed")==="true"}catch{return false}});
+  useEffect(()=>{try{localStorage.setItem("dg-density",displayDensity);localStorage.setItem("dg-sidebar-collapsed",String(desktopCollapsed))}catch{}},[displayDensity,desktopCollapsed]);
   const [staffActiveCategory, setStaffActiveCategory] = useState<string>("Apple Devices");
   const [bottomSheetOpen, setBottomSheetOpen] = useState<boolean>(false);
   const [sheetTitle, setSheetTitle] = useState<string>("");
@@ -2836,6 +2839,16 @@ Indosat IM3 : ${isatText}`;
       
       <style>{`
         /* Unified responsive typography: section titles grow, captions/table labels stay compact. */
+        .dg-main[data-density="Comfortable"] { font-size: 15px; }
+        .dg-main[data-density="Large"] { font-size: 17px; }
+        .dg-main[data-density="Comfortable"] .text-xs { font-size: 13px; line-height: 1.4; }
+        .dg-main[data-density="Comfortable"] .text-sm { font-size: 15px; line-height: 1.45; }
+        .dg-main[data-density="Large"] .text-xs { font-size: 14px; line-height: 1.45; }
+        .dg-main[data-density="Large"] .text-sm { font-size: 16px; line-height: 1.45; }
+        .dg-main:not([data-density="Compact"]) .dg-matrix td { padding: 10px 8px; overflow-wrap: anywhere; }
+        .dg-main:not([data-density="Compact"]) .dg-matrix .dg-progress-pct { font-size: 18px; font-weight: 700; }
+        .dg-main:not([data-density="Compact"]) .dg-matrix .dg-actual { font-size: 15px; }
+        @media(max-width:1023px){ .dg-main:not([data-density="Compact"]) .dg-matrix .dg-progress-pct { font-size: 20px; } .dg-main:not([data-density="Compact"]) .dg-matrix summary { min-height:44px; } }
         .dg-main h1 { font-size: clamp(1.5rem, 3.3vw, 2rem) !important; line-height: 1.25; letter-spacing: -.02em; }
         .dg-main h2 { font-size: clamp(1.28rem, 2.5vw, 1.65rem) !important; line-height: 1.3; letter-spacing: -.015em; }
         .dg-main h3 { font-size: clamp(1.07rem, 1.8vw, 1.25rem) !important; line-height: 1.35; }
@@ -2860,10 +2873,10 @@ Indosat IM3 : ${isatText}`;
       `}</style>
       {/* 1. SIDEBAR DESKTOP */}
       <aside
-        className={`hidden lg:flex flex-col justify-between w-64 xl:w-72 h-screen sticky top-0 shrink-0 border-r backdrop-blur-2xl z-30 transition-all ${glassSidebar}`}
+        className={`hidden lg:flex flex-col justify-between ${desktopCollapsed?"w-[72px]":"w-[232px]"} h-screen sticky top-0 shrink-0 border-r backdrop-blur-2xl z-30 transition-all ${glassSidebar}`}
       >
-        <div className="p-5 flex flex-col h-full overflow-hidden">
-          <div className="flex items-center gap-3 pb-5 border-b border-inherit">
+        <div className={"flex flex-col h-full overflow-hidden "+(desktopCollapsed?"p-2":"p-4")}><button type="button" title={desktopCollapsed?"Expand sidebar":"Collapse sidebar"} aria-label="Toggle desktop sidebar" aria-expanded={!desktopCollapsed} onClick={()=>setDesktopCollapsed(!desktopCollapsed)} className="mb-3 rounded-lg border border-slate-400/30 p-2 text-sm">{desktopCollapsed?"»":"« Collapse sidebar"}</button>
+          <div className={"flex items-center gap-3 pb-5 border-b border-inherit "+(desktopCollapsed?"hidden":"")}>
             <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200/80 dark:border-white/10 flex items-center justify-center overflow-hidden shadow-sm"><img src="/apple-touch-icon.png" alt="Logo Digiplus" className="h-full w-full object-contain p-1"/></div>
             <div>
               <h1 className="font-black text-sm tracking-wider leading-none text-slate-950 dark:text-white">DIGIPLUS</h1>
@@ -2871,7 +2884,7 @@ Indosat IM3 : ${isatText}`;
             </div>
           </div>
 
-          <div className={`mt-4 p-3 rounded-2xl border ${innerBg} flex items-center justify-between shadow-sm`}>
+          <div className={`mt-4 p-3 rounded-2xl border ${innerBg} ${desktopCollapsed?"hidden":"flex"} items-center justify-between shadow-sm`}>
             <div className="overflow-hidden">
               <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-bold uppercase tracking-wider truncate">Masuk sebagai</span>
               <span className="text-xs font-black block truncate text-slate-950 dark:text-white">{currentSalesName}</span>
@@ -2884,14 +2897,14 @@ Indosat IM3 : ${isatText}`;
             {navGroups.map(group => (
               <div key={group} className="mb-2">
                 <button type="button" aria-expanded={!collapsedNavGroups.includes(group)} onClick={() => toggleNavGroup(group)} className={navGroupButtonClass}>
-                  <span>{group}</span><ChevronDown size={14} className={`transition-transform duration-200 ${collapsedNavGroups.includes(group) ? "-rotate-90" : ""}`}/>
+                  <span className={desktopCollapsed?"hidden":""}>{group}</span><ChevronDown size={14} className={`transition-transform duration-200 ${collapsedNavGroups.includes(group) ? "-rotate-90" : ""}`}/>
                 </button>
                 {!collapsedNavGroups.includes(group) && <div className="space-y-0.5">
                   {navGroupItems(group).map(item => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
-                    return <button key={item.id} type="button" aria-current={active ? "page" : undefined} onClick={() => {if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);}} className={navItemClass(active,false)}>
-                      <Icon size={19} strokeWidth={1.8} className="shrink-0"/><span className="truncate flex-1">{item.label}</span>
+                    return <button key={item.id} type="button" title={item.label} aria-current={active ? "page" : undefined} onClick={() => {if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);}} className={navItemClass(active,false)}>
+                      <Icon size={19} strokeWidth={1.8} className="shrink-0"/><span className={desktopCollapsed?"hidden":"truncate flex-1"}>{item.label}</span>
                       {active && <span className="h-4 w-[3px] rounded-full bg-sky-600 dark:bg-sky-400"/>}
                     </button>;
                   })}
@@ -3026,7 +3039,7 @@ Indosat IM3 : ${isatText}`;
           </div>
         </header>
         
-        <main className="dg-main p-3 sm:p-6 lg:p-8 w-full max-w-[1700px] mx-auto flex-1 overflow-x-hidden pb-20 lg:pb-6">
+        <main data-density={displayDensity} className="dg-main px-2 sm:px-4 lg:px-5 pt-3 lg:pt-5 w-full max-w-none min-w-0 flex-1 overflow-x-hidden pb-20 lg:pb-6"><div className="flex justify-end items-center gap-2 mb-3 print:hidden"><label htmlFor="dg-density" className="text-sm">Display</label><select id="dg-density" value={displayDensity} onChange={e=>setDisplayDensity(e.target.value)} className="rounded-lg border border-slate-400/30 bg-white dark:bg-slate-900 px-3 py-2 text-sm">{["Compact","Comfortable","Large"].map(v=><option key={v}>{v}</option>)}</select></div>
           <header className="mb-3 sm:mb-6 border-b border-inherit pb-3 sm:pb-5 print:hidden">
             <div className="flex flex-wrap justify-between items-center gap-2 sm:gap-4 mb-2 sm:mb-4">
               <div>
@@ -4211,7 +4224,7 @@ return <div className="space-y-5">
                     });
                     const money=(v:number|null)=>v===null?"N/A":formatIDR(Math.round(v));
                     const compact=(v:number|null)=>v===null?"N/A":"Rp"+(Math.abs(v)>=1e9?(v/1e9).toLocaleString("id-ID",{maximumFractionDigits:2})+" M":(v/1e6).toLocaleString("id-ID",{maximumFractionDigits:2})+" jt");
-                    const progress=(pct:number|null)=><div className="min-w-0"><div className="font-semibold">{pct===null?"N/A":pct.toFixed(1)+"%"}</div><div className="relative mt-1 h-2 rounded-full bg-slate-200 dark:bg-slate-700"><div className={"h-full rounded-full "+(pct!==null&&pct>=pace?"bg-emerald-600":"bg-sky-600")} style={{width:Math.min(100,Math.max(0,pct||0))+"%"}}/><span className="absolute top-[-2px] h-3 w-px bg-slate-900 dark:bg-white" style={{left:Math.min(100,pace)+"%"}}/></div></div>;
+                    const progress=(pct:number|null)=><div className="min-w-0"><div className="font-semibold dg-progress-pct">{pct===null?"N/A":pct.toFixed(1)+"%"}</div><div className="relative mt-1 h-2 rounded-full bg-slate-200 dark:bg-slate-700"><div className={"h-full rounded-full "+(pct!==null&&pct>=pace?"bg-emerald-600":"bg-sky-600")} style={{width:Math.min(100,Math.max(0,pct||0))+"%"}}/><span className="absolute top-[-2px] h-3 w-px bg-slate-900 dark:bg-white" style={{left:Math.min(100,pace)+"%"}}/></div></div>;
                     const status=(pct:number|null)=>pct===null?"No Target":pct>=pace?"On Track":"Behind";
                     const variance=(actual:number,target:number|null)=><span className={target===null?"text-slate-500":actual>=target?"text-emerald-600":"text-rose-600"}>{money(target===null?null:actual-target)}</span>;
                     const drill=(p:typeof matrix[number],label:string,mobile:boolean)=>{
@@ -4227,9 +4240,9 @@ return <div className="space-y-5">
                       const data=defs.map(([n,k,items])=>({n,items,actual:items.reduce((v,t)=>v+(Number(t.amount)||0),0),target:k&&Number(targets[k])>0?Number(targets[k])*targetScale:null}));
                       return <div className="rounded-xl border border-slate-400/25 p-3 space-y-2 bg-slate-500/5"><div className="flex justify-between items-center"><strong>{label} · {p.name}</strong><button type="button" onClick={()=>setMatrixLob("")} aria-label="Close detail">×</button></div>{mobile?<div className="space-y-2">{data.map(d=><details key={d.n} className="rounded-lg border border-slate-400/20 p-2"><summary className="cursor-pointer"><strong>{d.n}</strong><div>{money(d.actual)}</div>{progress(d.target?d.actual/d.target*100:null)}</summary><div className="grid grid-cols-2 gap-2 mt-2 text-xs"><div>Target<br/>{money(d.target)}</div><div>Actual<br/>{money(d.actual)}</div><div>Achievement %<br/>{d.target?(d.actual/d.target*100).toFixed(1)+"%":"N/A"}</div><div>Variance<br/>{variance(d.actual,d.target)}</div></div></details>)}</div>:<table className="w-full table-fixed text-xs"><thead><tr>{["Category","Target","Actual","Ach %","Variance"].map(h=><th key={h} className="text-left p-2">{h}</th>)}</tr></thead><tbody>{data.map(d=><tr key={d.n} className="border-t border-slate-400/20"><td className="p-2 break-words">{d.n}</td><td className="p-2 break-words">{compact(d.target)}</td><td className="p-2 break-words">{compact(d.actual)}</td><td className="p-2">{progress(d.target?d.actual/d.target*100:null)}</td><td className="p-2 break-words">{variance(d.actual,d.target)}</td></tr>)}</tbody></table>}<p className="text-[10px] text-slate-500">N/A: target subkategori belum tersedia.</p></div>;
                     };
-                    return <section className={`rounded-[28px] border p-4 sm:p-6 ${cardBg} space-y-4`}>
+                    return <section className={`dg-matrix rounded-[28px] border p-3 sm:p-4 ${cardBg} space-y-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Staff Performance — Executive Matrix</h2><p className="text-xs text-slate-500">Time Gone {pace.toFixed(1)}% · {matrix.filter(p=>p.periodPct!==null&&p.periodPct>=pace).length} On Track · {matrix.filter(p=>p.periodPct!==null&&p.periodPct<pace).length} Behind</p></div><select value={staffLeaderboardSort} onChange={e=>setStaffLeaderboardSort(e.target.value as "achievement"|"sales")} className="rounded-xl border bg-white dark:bg-slate-900 px-3 py-2 text-xs"><option value="achievement">Achievement %</option><option value="sales">Sales Value</option></select></div>
-                      <div className="hidden lg:block"><table className="w-full table-fixed text-xs"><thead className="bg-slate-500/10"><tr>{["Staff","Overall","Apple","Android","ACC","VAS"].map((h,i)=><th key={h} className={"p-2 text-left "+(i===0?"w-[22%]":"")}>{h}</th>)}</tr></thead><tbody>{matrix.map((p,i)=><React.Fragment key={p.salesId}><tr className="border-b border-slate-400/20 align-top even:bg-slate-500/5"><td className="p-2 break-words"><button className="font-semibold text-left" onClick={()=>{setSelectedStaffId(p.salesId);setStaffExpandedDetail(null)}}>{i+1}. {p.name}</button><div className="mt-1 text-slate-500">{status(p.periodPct)}</div><div className="mt-1 text-[10px]">UPT {p.upt?.toFixed(1)??"N/A"} · TRX {p.trx}</div><div className="text-[10px]" title={money(p.atv)}>ATV {compact(p.atv)}</div></td>{[{label:"Overall",actual:p.totalAmount,target:p.periodTarget},...p.lobs].map(l=><td key={l.label} className="p-2 break-words" title={"Actual: "+money(l.actual)+" | Target: "+money(l.target)+" | Variance: "+money(l.target===null?null:l.actual-l.target)}>{l.label!=="Overall"&&<button type="button" className="w-full text-left text-sky-600 dark:text-sky-300 mb-1" aria-expanded={matrixLob===p.salesId+"|"+l.label} onClick={()=>setMatrixLob(matrixLob===p.salesId+"|"+l.label?"":p.salesId+"|"+l.label)}>Detail <ChevronDown size={12} className="inline"/></button>}{progress(l.target?l.actual/l.target*100:null)}<div className="mt-1 font-bold">{compact(l.actual)}</div><div className="text-slate-500">T: {compact(l.target)}</div><div className={l.target===null?"text-slate-500":l.actual>=l.target?"text-emerald-600":"text-rose-600"}>Δ {compact(l.target===null?null:l.actual-l.target)}</div></td>)}</tr>{p.lobs.filter(l=>matrixLob===p.salesId+"|"+l.label).map(l=><tr key={l.label}><td colSpan={6} className="p-2">{drill(p,l.label,false)}</td></tr>)}</React.Fragment>)}</tbody></table></div>
+                      <div className="hidden lg:block"><table className="w-full table-fixed text-xs"><thead className="bg-slate-500/10"><tr>{["Staff","Overall","Apple","Android","ACC","VAS"].map((h,i)=><th key={h} className={"p-2 text-left "+(i===0?"w-[22%]":"")}>{h}</th>)}</tr></thead><tbody>{matrix.map((p,i)=><React.Fragment key={p.salesId}><tr className="border-b border-slate-400/20 align-top even:bg-slate-500/5"><td className="p-2 break-words"><button className="font-semibold text-left" onClick={()=>{setSelectedStaffId(p.salesId);setStaffExpandedDetail(null)}}>{i+1}. {p.name}</button><div className="mt-1 text-slate-500">{status(p.periodPct)}</div><div className="mt-1 text-[10px]">UPT {p.upt?.toFixed(1)??"N/A"} · TRX {p.trx}</div><div className="text-[10px]" title={money(p.atv)}>ATV {compact(p.atv)}</div></td>{[{label:"Overall",actual:p.totalAmount,target:p.periodTarget},...p.lobs].map(l=><td key={l.label} className="p-2 break-words" title={"Actual: "+money(l.actual)+" | Target: "+money(l.target)+" | Variance: "+money(l.target===null?null:l.actual-l.target)}>{l.label!=="Overall"&&<button type="button" className="w-full text-left text-sky-600 dark:text-sky-300 mb-1" aria-expanded={matrixLob===p.salesId+"|"+l.label} onClick={()=>setMatrixLob(matrixLob===p.salesId+"|"+l.label?"":p.salesId+"|"+l.label)}>Detail <ChevronDown size={12} className="inline"/></button>}{progress(l.target?l.actual/l.target*100:null)}<div className="mt-1 font-bold dg-actual">{compact(l.actual)}</div><div className="text-slate-500">T: {compact(l.target)}</div><div className={l.target===null?"text-slate-500":l.actual>=l.target?"text-emerald-600":"text-rose-600"}>Δ {compact(l.target===null?null:l.actual-l.target)}</div></td>)}</tr>{p.lobs.filter(l=>matrixLob===p.salesId+"|"+l.label).map(l=><tr key={l.label}><td colSpan={6} className="p-2">{drill(p,l.label,false)}</td></tr>)}</React.Fragment>)}</tbody></table></div>
                       <div className="lg:hidden space-y-3">{matrix.map((p,i)=><details key={p.salesId} className="rounded-2xl border border-slate-400/25 p-3"><summary className="cursor-pointer list-none space-y-2"><div className="flex justify-between gap-2"><strong>{i+1}. {p.name}</strong><span className="text-xs">{status(p.periodPct)} ▾</span></div><div className="text-lg font-bold">{money(p.totalAmount)}</div>{progress(p.periodPct)}<div className="grid grid-cols-2 gap-2 text-xs"><div>Target<br/>{money(p.periodTarget)}</div><div>Variance<br/>{variance(p.totalAmount,p.periodTarget)}</div></div></summary><div className="mt-3 space-y-2 border-t border-slate-400/20 pt-3">{p.lobs.map((l,j)=><div key={l.label} className="rounded-xl bg-slate-500/5 p-3"><div className="flex items-center gap-2 font-semibold text-sm"><RetailBrandLogo brand={["Apple","Android","Accessories","VAS"][j]} size={18}/>{l.label}<button type="button" className="ml-auto text-sky-600" aria-expanded={matrixLob===p.salesId+"|"+l.label} onClick={()=>setMatrixLob(matrixLob===p.salesId+"|"+l.label?"":p.salesId+"|"+l.label)}><ChevronDown size={18}/></button></div>{progress(l.target?l.actual/l.target*100:null)}<div className="grid grid-cols-2 gap-2 text-xs mt-2"><div>Target<br/>{money(l.target)}</div><div>Achievement<br/>{money(l.actual)}</div><div>Variance<br/>{variance(l.actual,l.target)}</div></div>{matrixLob===p.salesId+"|"+l.label&&drill(p,l.label,true)}</div>)}<div className="grid grid-cols-3 text-xs gap-2"><div>UPT<br/>{p.upt?.toFixed(1)??"N/A"}</div><div>ATV<br/>{money(p.atv)}</div><div>TRX<br/>{p.trx}</div></div><button className="text-sky-600 text-xs font-bold" onClick={()=>{setSelectedStaffId(p.salesId);setStaffExpandedDetail(null)}}>Pilih untuk detail brand & produk</button></div></details>)}</div>
                       <p className="text-xs text-slate-500">Variance = achievement − target. Garis progress menunjukkan Time Gone. Target tidak tersedia: N/A.</p>
                     </section>;
