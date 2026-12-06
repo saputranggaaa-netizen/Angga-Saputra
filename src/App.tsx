@@ -4956,18 +4956,18 @@ return <div className="space-y-5">
               )}
 
               {/* TAB 7: BNPL TRANSACTIONS */}
-              {activeTab === "bnpl" && (
+              {activeTab === "bnpl" && (()=>{ const brand=(n:string)=>{const k=n.toLowerCase().replace(/[^a-z0-9]/g,"");return k.includes("indodana")?{name:"Indodana",color:"#33a852",url:"https://prod-tmf.imgix.net/tmf-assets/assets/Indodana-Finance-Logo-300x100-New.png?auto=format%2Ccompress"}:k.includes("shopee")||k.includes("spaylater")?{name:"SPayLater",color:"#ee6535",url:""}:k.includes("laku6")?{name:"Laku6",color:"#60a5fa",url:""}:k.includes("akulaku")?{name:"Akulaku",color:"#ef5364",url:""}:{name:n,color:"#64748b",url:""};}; const logo=(n:string)=>{const v=brand(n);return <span className="inline-flex items-center min-w-0 h-9" style={{color:v.color}}>{v.url?<><img src={v.url} alt={v.name} className="h-9 max-w-[130px] object-contain dark:brightness-0 dark:invert" onError={e=>{e.currentTarget.style.display="none";e.currentTarget.nextElementSibling?.classList.remove("hidden")}}/><span className="hidden font-black text-lg">{v.name}</span></>:<span className="font-black text-lg tracking-tight">{v.name}</span>}</span>}; let offset=0; const total=bnplSummary.totalAmount; const stops=bnplSummary.tenders.map(t=>{const start=offset;offset+=total>0?t.amount/total*100:0;return brand(t.tender).color+" "+start+"% "+offset+"%"}); return (
                 <div className="space-y-6">
                   <div className={`p-4 sm:p-6 ${cardBg} border-2 rounded-3xl shadow-xl space-y-4 overflow-hidden`}>
                     <div className="flex flex-wrap justify-between items-center gap-4">
                       <div>
                         <h2 className="text-base sm:text-lg font-black flex items-center gap-2 text-slate-950 dark:text-white">
-                          <span>💳</span>
+                          
                           <span>TRANSAKSI PEMBIAYAAN KONSUMEN (BNPL)</span>
                         </h2>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <button type="button" onClick={handleShareBnplWhatsApp} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">📲 Share WhatsApp</button>
+                        <button type="button" onClick={handleShareBnplWhatsApp} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">Share WhatsApp</button>
                         <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-400/30">
                           Total BNPL: {formatIDR(bnplSummary.totalAmount)}
                         </span>
@@ -4980,19 +4980,19 @@ return <div className="space-y-5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                       {bnplSummary.tenders.map((td, idx) => (
                         <div key={idx} className={`p-3.5 rounded-2xl border ${innerBg}`}>
-                          <span className="text-xs font-black text-slate-900 dark:text-white block">{td.tender}</span>
-                          <div className="text-base font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">{formatIDR(td.amount)}</div>
-                          <span className="text-[11px] text-slate-500 block">{td.qty} Transaksi ({td.share}% Share)</span>
+                          <div className="flex items-center justify-between gap-2 sm:block">{logo(td.tender)}<div className="sm:hidden font-bold tabular-nums text-sm">{formatIDR(td.amount)}</div></div>
+                          <div className="hidden sm:block text-lg font-bold tabular-nums mt-2">{formatIDR(td.amount)}</div>
+                          <span className="text-[11px] text-slate-500 block">{td.qty} Qty · {td.share}% Share</span><div className="mt-3 h-2 rounded-full bg-slate-400/20 overflow-hidden"><div className="h-full rounded-full" style={{width:Math.max(0,Math.min(100,Number(td.share)||0))+"%",backgroundColor:brand(td.tender).color}}/></div>
                         </div>
                       ))}
                     </div>
-                    <div className="space-y-4 pt-3">
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white">📋 Rincian Transaksi per Tender BNPL — {selectedMonth}</h3>
+                    {total>0&&<div className={`rounded-2xl border ${innerBg} p-4 flex flex-wrap items-center gap-6`}><div className="relative w-36 h-36 shrink-0 rounded-full grid place-items-center" role="img" aria-label="BNPL contribution chart" style={{background:"conic-gradient("+stops.join(",")+")"}}><div className="absolute inset-5 rounded-full bg-white dark:bg-slate-900 flex flex-col items-center justify-center"><span className="text-xs">Total BNPL</span><strong className="text-xs">{formatIDR(total)}</strong></div></div><div className="flex-1 min-w-[160px] space-y-2"><h3 className="font-bold">BNPL Contribution</h3>{bnplSummary.tenders.map(t=><div key={t.tender} className="flex items-center gap-2 text-sm"><span className="w-3 h-3 rounded-full" style={{background:brand(t.tender).color}}/><span className="flex-1">{brand(t.tender).name}</span><strong>{t.share}%</strong></div>)}</div></div>}<div className="space-y-4 pt-3">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white">Rincian Transaksi per Tender BNPL — {selectedMonth}</h3>
                       {bnplSummary.tenders.length===0 && <p className="text-sm text-slate-500">Tidak ada transaksi BNPL pada periode terpilih.</p>}
                       {bnplSummary.tenders.map(td=>(
                         <div key={td.tender} className={`rounded-2xl border ${innerBg} p-3 space-y-3`}>
                           <div className="flex justify-between items-center gap-3 flex-wrap">
-                            <div><strong className="text-slate-900 dark:text-white">{td.tender}</strong><p className="text-xs text-slate-500">{td.qty} Qty · {formatIDR(td.amount)}</p></div>
+                            <div>{logo(td.tender)}<p className="text-xs text-slate-500">{td.qty} Qty · {formatIDR(td.amount)}</p></div>
                             <button type="button" onClick={()=>setExpandedBnplTenders(prev=>({...prev,[td.tender]:!prev[td.tender]}))} className="text-xs font-bold text-sky-600">{expandedBnplTenders[td.tender]?"Show Less":"Show More ("+td.records.length+" transaksi)"}</button>
                           </div>
                           {expandedBnplTenders[td.tender] && <div className="overflow-x-auto">
@@ -5006,7 +5006,7 @@ return <div className="space-y-5">
                     </div>
                   </div>
                 </div>
-              )}
+               );})()}
 
               {/* TAB 8: SALES DETAIL LOG */}
               {activeTab === "sales-detail" && (
