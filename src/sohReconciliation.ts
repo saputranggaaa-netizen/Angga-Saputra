@@ -59,5 +59,9 @@ export function reconcileStock(sales:Identity[],stocks:Identity[],catalog:Identi
   const candidates=suggestions(x);
   review(x,candidates.length?"Nama mirip; cek model, kapasitas, warna dan SAP Article":catalogHit?"Terdaftar di Price List, tidak tercantum dalam SOH":"Tidak tercantum dalam laporan SOH",candidates);
  }
+ // Reject multiple distinct sales aliases to one stock SKU unless the match is exact.
+ const groups=new Map<string,string[]>();
+ for(const [k,m] of result){if(m.method){const keys=groups.get(m.article)||[];keys.push(k);groups.set(m.article,keys)}}
+ for(const [target,keys] of groups){if(keys.length>1){for(const k of keys){if(k===target)continue;const p=byArticle.get(target);result.set(k,{article:k,method:"",reason:"Beberapa SAP sales mengarah ke satu SKU SOH; verifikasi alias",candidates:p?[p]:[]})}}}
  return result;
 }
