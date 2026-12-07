@@ -11,6 +11,7 @@ import StockIntelligence from "./StockIntelligence";
 import CheatsheetPromo from "./CheatsheetPromo";
 import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
+import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 
 const RETAIL_BRAND_ICONS: Record<string,string> = {APPLE:"apple",SAMSUNG:"samsung",XIAOMI:"xiaomi",OPPO:"oppo",HUAWEI:"huawei",INFINIX:"infinix",MOTOROLA:"motorola",ANDROID:"android",QOALA:"shield",TELKOMSEL:"telkomsel",XL:"xl",INDOSAT:"indosat"};
 function RetailBrandLogo({brand,size=22,light=false}:{brand:string,size?:number,light?:boolean}){
@@ -699,13 +700,7 @@ export default function DigiplusOperationalEngine() {
   const [bottomSheetOpen, setBottomSheetOpen] = useState<boolean>(false);
   const [sheetTitle, setSheetTitle] = useState<string>("");
   const [sheetContent, setSheetContent] = useState<React.ReactNode>(null);
-  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
-  const [feedbackText, setFeedbackText] = useState("");
-  const [feedbackSentiment, setFeedbackSentiment] = useState<FeedbackItem["sentiment"]>("Cukup Baik");
-  const [feedbackLoading, setFeedbackLoading] = useState(false);
-  const [feedbackError, setFeedbackError] = useState("");
   const [dataLoadError, setDataLoadError] = useState("");
-  const [feedbackAdminKey, setFeedbackAdminKey] = useState("");
   const [isExportingPptx, setIsExportingPptx] = useState<boolean>(false);
   const [pptxConfigOpen, setPptxConfigOpen] = useState(false);
   const [pptxCutoff, setPptxCutoff] = useState("2026-11-16");
@@ -713,44 +708,6 @@ export default function DigiplusOperationalEngine() {
   const [pptxSelectedWeek, setPptxSelectedWeek] = useState(0);
   const [pptxComparison, setPptxComparison] = useState<"previous"|"none">("previous");
   const [pptxIncludeAnalysis, setPptxIncludeAnalysis] = useState(true);
-
-  const loadFeedbacks = async () => {
-    try {
-      const response = await fetch("/api/feedback",{cache:"no-store"});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Gagal memuat feedback");
-      setFeedbacks(data.feedbacks || []);
-      setFeedbackError("");
-    } catch(e:any){setFeedbackError(e.message || "Feedback belum tersedia");}
-  };
-  useEffect(() => {
-    void loadFeedbacks();
-    const timer = window.setInterval(() => { void loadFeedbacks(); },15000);
-    return () => window.clearInterval(timer);
-  },[]);
-  const submitFeedback = async () => {
-    if (feedbackText.trim().length < 5) {setFeedbackError("Isi feedback minimal 5 karakter");return;}
-    setFeedbackLoading(true);
-    try {
-      const response=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({salesId:currentSalesId,salesName:currentSalesName || "Staff",text:feedbackText.trim(),sentiment:feedbackSentiment})});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error || "Gagal mengirim feedback");
-      setFeedbackText("");
-      await loadFeedbacks();
-    } catch(e:any){setFeedbackError(e.message || "Gagal mengirim feedback");}
-    finally{setFeedbackLoading(false);}
-  };
-  const deleteFeedback = async (id:string) => {
-    if(!window.confirm("Hapus feedback ini secara permanen?"))return;
-    setFeedbackLoading(true);
-    try{
-      const response=await fetch("/api/feedback",{method:"DELETE",headers:{"Content-Type":"application/json","x-feedback-admin-key":feedbackAdminKey},body:JSON.stringify({id})});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error || "Gagal menghapus");
-      await loadFeedbacks();
-    }catch(e:any){setFeedbackError(e.message || "Gagal menghapus feedback");}
-    finally{setFeedbackLoading(false);}
-  };
 
   const SPREADSHEET_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
   const ADMIN_ID = "22008089";
@@ -1104,6 +1061,7 @@ export default function DigiplusOperationalEngine() {
 
   const handleLogout = () => {
     void fetch("/api/admin-session",{method:"DELETE"}).catch(()=>{});
+    void fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})}).catch(()=>{});
     localStorage.removeItem("digi_ops_user");
     localStorage.removeItem("digi_ops_name");
     setIsLoggedIn(false);
@@ -4962,41 +4920,7 @@ return <div className="space-y-5">
               )}
 
               {/* TAB 6: FEEDBACK TIM */}
-              {activeTab === "feedback" && (
-                <div className="space-y-6">
-                  <div className={`p-4 sm:p-6 ${cardBg} border-2 rounded-3xl shadow-xl space-y-4`}>
-                    <h2 className="font-black text-lg text-slate-950 dark:text-white">💬 Feedback Tim — Semua Perangkat</h2>
-                    <p className="text-xs text-slate-500">Feedback tersimpan online dan dapat dibaca semua pengguna dashboard. Jangan memasukkan data pribadi pelanggan.</p>
-                    <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">Pengirim: {currentSalesName || "Staff"}</div>
-                    <select value={feedbackSentiment} onChange={e=>setFeedbackSentiment(e.target.value as FeedbackItem["sentiment"])} className="w-full rounded-xl p-3 border border-slate-300 bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:[color-scheme:dark]">
-                      <option>Luar Biasa</option><option>Cukup Baik</option><option>Kecewa</option>
-                    </select>
-                    <textarea value={feedbackText} maxLength={1500} onChange={e=>setFeedbackText(e.target.value)} placeholder="Tulis feedback atau masukan untuk tim..." className="w-full min-h-28 rounded-xl p-3 border border-slate-300 bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400"/>
-                    <button type="button" disabled={feedbackLoading || !currentSalesId || feedbackText.trim().length<5} onClick={()=>void submitFeedback()} className="px-5 py-3 bg-sky-600 text-white font-black rounded-xl disabled:opacity-50">Kirim Feedback</button>
-                    {feedbackError && <p role="alert" className="text-red-600 text-sm">{feedbackError}</p>}
-                  </div>
-                  {currentSalesId===ADMIN_ID && (
-                    <div className={`p-4 ${cardBg} border rounded-2xl space-y-2`}>
-                      <h3 className="font-black text-sm text-slate-950 dark:text-white">Admin — Hapus Feedback</h3>
-                      <input type="password" autoComplete="off" value={feedbackAdminKey} onChange={e=>setFeedbackAdminKey(e.target.value)} placeholder="Masukkan kunci admin feedback" className="w-full rounded-xl p-3 border bg-white text-slate-900"/>
-                      <p className="text-xs text-slate-500">Penghapusan memerlukan kunci server admin; login admin saja tidak cukup.</p>
-                    </div>
-                  )}
-                  <div className={`p-4 sm:p-6 ${cardBg} border-2 rounded-3xl shadow-xl space-y-3`}>
-                    <h2 className="font-black text-lg text-slate-950 dark:text-white">Riwayat Feedback ({feedbacks.length})</h2>
-                    {feedbacks.length===0 && <p className="text-sm text-slate-500">Belum ada feedback yang tersimpan.</p>}
-                    {feedbacks.map(fb=>(
-                      <div key={fb.id} className={`p-4 rounded-2xl border ${innerBg} space-y-2`}>
-                        <div className="flex justify-between gap-2 items-start">
-                          <div><strong className="text-sm text-slate-950 dark:text-white">{fb.salesName}</strong><p className="text-xs text-slate-500">{fb.sentiment} · {fb.timestamp}</p></div>
-                          {currentSalesId===ADMIN_ID && <button disabled={feedbackLoading || !feedbackAdminKey} type="button" onClick={()=>void deleteFeedback(fb.id)} className="text-red-600 text-xs font-black disabled:opacity-40">Hapus</button>}
-                        </div>
-                        <p className="text-sm whitespace-pre-wrap break-words text-slate-800 dark:text-slate-200">{fb.text}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesId===ADMIN_ID}/>}
 
               {/* TAB 7: BNPL TRANSACTIONS */}
               {activeTab === "bnpl" && (()=>{ const brand=(n:string)=>{const k=n.toLowerCase().replace(/[^a-z0-9]/g,"");const catalog=[{aliases:["indodana"],name:"Indodana",color:"#33a852",domain:"indodana.id"},{aliases:["shopeepaylater","spaylater","shopeepay"],name:"SPayLater",color:"#ee6535",domain:"shopee.co.id"},{aliases:["laku6"],name:"Laku6",color:"#60a5fa",domain:"laku6.com"},{aliases:["akulaku"],name:"Akulaku",color:"#ef5364",domain:"akulaku.com"},{aliases:["kredivo"],name:"Kredivo",color:"#f58220",domain:"kredivo.id"},{aliases:["homecredit","hci"],name:"Home Credit",color:"#e31837",domain:"homecredit.co.id"},{aliases:["atome"],name:"Atome",color:"#a3c62c",domain:"atome.id"},{aliases:["gopaylater","gopaypaylater"],name:"GoPay Later",color:"#00aed6",domain:"gopay.co.id"}];const v=catalog.find(b=>b.aliases.some(a=>k===a||k.startsWith(a)));return v?{...v,url:"https://www.google.com/s2/favicons?domain="+v.domain+"&sz=64"}:{name:n,color:"#64748b",url:""};}; const logo=(n:string)=>{const v=brand(n);return <span className="inline-flex items-center min-w-0 h-9" style={{color:v.color}}>{v.url?<><img src={v.url} alt={v.name} className="h-7 w-7 object-contain mr-2" onError={e=>{e.currentTarget.style.display="none";e.currentTarget.nextElementSibling?.classList.remove("hidden")}}/><span className="font-black text-base">{v.name}</span></>:<span className="font-black text-lg tracking-tight">{v.name}</span>}</span>}; let offset=0; const total=bnplSummary.totalAmount; const stops=bnplSummary.tenders.map(t=>{const start=offset;offset+=total>0?t.amount/total*100:0;return brand(t.tender).color+" "+start+"% "+offset+"%"}); return (

@@ -1,4 +1,5 @@
-import {createSign,randomUUID,timingSafeEqual} from "node:crypto";
+import {createSign,randomUUID,timingSafeEqual,createHmac,scryptSync} from "node:crypto";
+import {validSession} from "./_admin-session";
 const spreadsheet="1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 const tab="'FEEDBACK TIM'";
 const clean=(s:any)=>String(s??"").trim().slice(0,120);
@@ -26,33 +27,104 @@ async function sheets(method:string,range:string,body?:any,extra=""){
  const rawResponse=await r.text();let d:any;try{d=JSON.parse(rawResponse)}catch{throw Error("Google Sheets API mengembalikan HTML/non-JSON (HTTP "+r.status+", content-type "+(r.headers.get("content-type")||"unknown")+").")}if(!r.ok)throw Error("Google Sheets API "+r.status+": "+(d.error?.message||"request failed"));return d;
 }
 
-async function allRows(){
+
+const ADMIN_ID="22008089";
+const COOKIE="digiplus_feedback_session";
+const secret=()=>process.env.ADMIN_SESSION_SECRET||process.env.PRICE_LIST_UPLOAD_ADMIN_KEY||"";
+const cookie=(value:string,maxAge:number)=>COOKIE+"="+value+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+maxAge;
+const config=()=>{try{return JSON.parse(process.env.FEEDBACK_STAFF_CREDENTIALS_JSON||"{}")}catch{return {}}};
+const directory=()=>{try{return JSON.parse(process.env.STAFF_DIRECTORY_JSON||"{}")}catch{return {}}};
+const lookup=(obj:any,id:string)=>Object.prototype.hasOwnProperty.call(obj,id)?obj[id]:undefined;
+const picIds=()=>String(process.env.FEEDBACK_PIC_IDS||"").split(/[\s,;]+/).filter(x=>/^\d{4,20}$/.test(x)&&x!==ADMIN_ID);
+function staffRecord(id:string){const c=lookup(config(),id);const n=lookup(directory(),id);return c&&typeof c.hash==="string"&&typeof c.salt==="string"&&typeof n==="string"&&n.trim()?{hash:c.hash,salt:c.salt,name:clean(n)}:null}
+function role(id:string){return picIds().includes(id)?"PIC":"Staff"}
+function signed(id:string){const k=secret();if(k.length<20)throw Error("Sesi feedback belum dikonfigurasi");const payload=b64({kind:"feedback-v1",id,exp:Date.now()+8*3600000});return payload+"."+createHmac("sha256",k).update(payload).digest("base64url")}
+function identity(req:any){
+ if(validSession(req))return {id:ADMIN_ID,name:clean(lookup(directory(),ADMIN_ID))||"Store Leader",role:"Admin"};
+ const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="))?.slice(COOKIE.length+1)||"";
+ const [p,s,...extra]=raw.split(".");if(!p||!s||extra.length||secret().length<20)return null;
+ if(!safe(s,createHmac("sha256",secret()).update(p).digest("base64url")))return null;
+ try{const d=JSON.parse(Buffer.from(p,"base64url").toString());if(d.kind!=="feedback-v1"||d.exp<=Date.now()||d.id===ADMIN_ID||!/^\d{4,20}$/.test(d.id))return null;const c=staffRecord(d.id);if(!c)return null;return {id:d.id,name:c.name,role:role(d.id)}}catch{return null}
+}
+const publicIdentity=(u:any)=>u?{salesId:u.id,name:u.name,role:u.role,canDelete:u.role==="Admin"||u.role==="PIC"}:null;
+const cleanText=(x:any)=>typeof x==="string"&&x.trim().length>=5&&x.trim().length<=1500?x.trim():"";
+const rowId=(x:any)=>typeof x==="string"&&/^[a-f0-9-]{36}$/i.test(x)?x:"";
+async function rawRows(){
  const d=await sheets("GET",tab+"!A1:H");
- return (d.values||[]).slice(1).filter((v:any[])=>v[0]).map((v:any[])=>({id:v[0],salesId:v[1],salesName:v[2],sentiment:v[3],text:v[4],createdAt:v[5],status:v[6]||"Active",updatedAt:v[7]}));
+ const rows=d.values||[];
+ if(rows[0]?.join("|")!=="ID|Sales ID|Sales Name|Sentiment|Feedback|Created At|Status|Updated At")throw Error("Struktur FEEDBACK TIM berubah.");
+ return rows;
+}
+function output(v:any[],u:any){
+ const createdAt=String(v[5]||""),updatedAt=String(v[7]||"");
+ return {id:String(v[0]),salesName:clean(v[2])||"Staff",initials:(clean(v[2])||"Staff").split(/\s+/).slice(0,2).map(w=>w[0]||"").join("").toUpperCase(),text:String(v[4]||""),createdAt,updatedAt,canEdit:!!u&&String(v[1]).trim()===u.id,canDelete:!!u&&["Admin","PIC"].includes(u.role)};
+}
+async function locate(id:string){
+ const rows=await rawRows(),matches=rows.map((v:any[],i:number)=>v[0]===id?i:-1).filter((i:number)=>i>0);
+ if(matches.length!==1)return null;
+ return {index:matches[0]+1,row:rows[matches[0]]};
+}
+async function verifyLocation(index:number,id:string){
+ const v=await sheets("GET",tab+"!A"+index+":A"+index);
+ if(v.values?.[0]?.[0]!==id)throw Error("Posisi feedback berubah. Muat ulang.");
+}
+async function batchWrite(data:any[]){
+ const auth=await token();const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheet+"/values:batchUpdate",{method:"POST",headers:{Authorization:"Bearer "+auth,"Content-Type":"application/json"},body:JSON.stringify({valueInputOption:"RAW",data})});
+ if(!r.ok)throw Error("Google Sheets batch update gagal");
+}
+async function clearRecord(index:number){
+ const auth=await token(),range=tab+"!A"+index+":H"+index;
+ const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheet+"/values/"+encodeURIComponent(range)+":clear",{method:"POST",headers:{Authorization:"Bearer "+auth,"Content-Type":"application/json"},body:"{}"});
+ if(!r.ok)throw Error("Google Sheets clear feedback gagal");
 }
 export default async function handler(req:any,res:any){
  res.setHeader("Cache-Control","no-store");
  try{
+  const b=req.body||{};
+  if(req.method==="POST"&&b.action==="logout"){res.setHeader("Set-Cookie",cookie("",0));return res.status(200).json({ok:true})}
+  if(req.method==="POST"&&b.action==="login"){
+   const id=String(b.salesId||"").trim(),password=String(b.password||"");
+   if(id===ADMIN_ID||!/^\d{4,20}$/.test(id)||password.length<8||password.length>128)return res.status(401).json({error:"Kredensial feedback tidak sesuai."});
+   const c=staffRecord(id);
+   // Use a dummy hash on unknown accounts to avoid obvious timing differences.
+   const expected=c?.hash||"0".repeat(64),salt=c?.salt||"0".repeat(32);
+   const actual=scryptSync(password,salt,32).toString("hex");
+   if(!c||!safe(actual,expected))return res.status(401).json({error:"Kredensial pribadi feedback belum aktif atau tidak sesuai. Hubungi Store Leader."});
+   res.setHeader("Set-Cookie",cookie(signed(id),8*3600));
+   return res.status(200).json({ok:true,identity:publicIdentity({id,name:c.name,role:role(id)})});
+  }
+  const u=identity(req);
   if(req.method==="GET"){
-   const rows=(await allRows()).filter((r:any)=>r.status!=="Deleted").sort((a:any,b:any)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-   return res.status(200).json({feedbacks:rows.map((r:any)=>({...r,salesRole:"Staff",initials:r.salesName.split(/\s+/).slice(0,2).map((w:string)=>w[0]||"").join("").toUpperCase(),timestamp:new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(new Date(r.createdAt)),reactions:{thumbsUp:0,heart:0,fire:0,thumbsDown:0,sad:0},userReactions:[]}))});
+   const rows=await rawRows();
+   const list=rows.slice(1).filter((r:any[])=>r[0]&&r[6]!=="Deleted").sort((a:any[],b:any[])=>String(b[5]).localeCompare(String(a[5])));
+   return res.status(200).json({feedbacks:list.map((r:any[])=>output(r,u)),identity:publicIdentity(u)});
   }
+  if(!["POST","PATCH","DELETE"].includes(req.method))return res.status(405).json({error:"Method not allowed"});
+  if(!u)return res.status(403).json({error:"Verifikasi akun feedback diperlukan."});
   if(req.method==="POST"){
-   const {salesId,salesName,sentiment,text}=req.body||{};
-   if(!/^\d{4,20}$/.test(String(salesId||""))||!clean(salesName)||!["Luar Biasa","Cukup Baik","Kecewa"].includes(sentiment)||typeof text!=="string"||text.trim().length<5||text.length>1500)return res.status(400).json({error:"Data feedback tidak valid"});
-   const row={id:randomUUID(),salesId:clean(salesId),salesName:clean(salesName),sentiment,text:text.trim(),createdAt:new Date().toISOString(),status:"Active"};
-   await sheets("POST",tab+"!A:H",{values:[[row.id,row.salesId,row.salesName,row.sentiment,row.text,row.createdAt,row.status,""]]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS");
-   return res.status(201).json({ok:true,id:row.id});
+   const text=cleanText(b.text);if(!text)return res.status(400).json({error:"Feedback harus 5–1500 karakter."});
+   const row=[randomUUID(),u.id,u.name,"",text,new Date().toISOString(),"Active",""];
+   await sheets("POST",tab+"!A:H",{values:[row]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS");
+   return res.status(201).json({ok:true,feedback:output(row,u)});
   }
-  if(req.method==="DELETE"){
-   if(!process.env.FEEDBACK_ADMIN_KEY||!safe(req.headers["x-feedback-admin-key"],process.env.FEEDBACK_ADMIN_KEY))return res.status(403).json({error:"Kunci admin feedback belum diatur atau tidak sesuai"});
-   const id=clean(req.body?.id);
-   if(!/^[a-f0-9-]{36}$/.test(id))return res.status(400).json({error:"ID tidak valid"});
-   const d=await sheets("GET",tab+"!A1:H");const idx=(d.values||[]).findIndex((v:any[])=>v[0]===id);
-   if(idx<1)return res.status(404).json({error:"Feedback tidak ditemukan"});
-   await sheets("PUT",tab+"!G"+(idx+1)+":H"+(idx+1),{values:[["Deleted",new Date().toISOString()]]},"?valueInputOption=RAW");
-   return res.status(200).json({ok:true});
+  const id=rowId(b.id);if(!id)return res.status(400).json({error:"ID tidak valid"});
+  if(req.method==="DELETE"&&!["Admin","PIC"].includes(u.role))return res.status(403).json({error:"Hanya Admin atau PIC yang terverifikasi dapat menghapus feedback."});
+  const item=await locate(id);if(!item||item.row[6]==="Deleted")return res.status(404).json({error:"Feedback tidak ditemukan."});
+  const {index,row}=item;
+  if(req.method==="PATCH"){
+   if(String(row[1]).trim()!==u.id)return res.status(403).json({error:"Anda hanya dapat mengedit feedback sendiri."});
+   const text=cleanText(b.text);if(!text)return res.status(400).json({error:"Feedback harus 5–1500 karakter."});
+   if(String(b.updatedAt||"")!==String(row[7]||""))return res.status(409).json({error:"Feedback telah berubah. Refresh sebelum mengedit."});
+   await verifyLocation(index,id);
+   const now=new Date().toISOString();
+   await batchWrite([{range:tab+"!E"+index+":E"+index,values:[[text]]},{range:tab+"!H"+index+":H"+index,values:[[now]]}]);
+   row[4]=text;row[7]=now;
+   return res.status(200).json({ok:true,feedback:output(row,u)});
   }
-  return res.status(405).json({error:"Method not allowed"});
- }catch(e){console.error("Feedback Sheets error",e);return res.status(503).json({error:"Gagal mengakses penyimpanan feedback Google Sheets"});}
+  if(b.confirm!=="DELETE PERMANENT")return res.status(400).json({error:"Konfirmasi hapus permanen diperlukan."});
+  await verifyLocation(index,id);
+  // Clear the complete record without shifting other rows; historical Sheet revisions are not touched.
+  await clearRecord(index);
+  return res.status(200).json({ok:true,id});
+ }catch(e){console.error("Feedback Sheets error",e);return res.status(503).json({error:"Gagal mengakses penyimpanan feedback. Refresh status sebelum mengulangi perubahan."});}
 }
