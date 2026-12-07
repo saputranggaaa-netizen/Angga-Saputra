@@ -248,15 +248,15 @@ const classifyAppleDeviceForReports = (t: RawTransaction): "iPhone" | "iPad" | "
   const bn=(t.brandName||"").toUpperCase().trim();
   const type=(t.productType||"").toUpperCase().trim();
   const group=(t.groupCategory||"").toUpperCase().trim();
-  if(group==="VAS"||/\b(CASE|CASING|GLASE|GLASS|TEMPERED|PROTECTOR|COVER|CABLE|ADAPTER|CHARGER|STRAP|BAND|SLEEVE|CLYDE)\b/.test(n))return null;
+  if(group==="VAS"||group==="ACCESSORIES"||/\b(CASE|CASING|GLASE|GLASS|TEMPERED|PROTECTOR|COVER|CABLE|ADAPTER|CHARGER|STRAP|BAND|SLEEVE|CLYDE)\b/.test(n))return null;
   const appleBrand=b==="APPLE"||bn==="APPLE";
   if(/\bAIR\s*PODS?\b/.test(n)||/\bAIRPODS?\b/.test(type)){
     return appleBrand||/^(APPLE\s+)?AIR\s*PODS?\b/.test(n)?"AirPods":null;
   }
   if(!appleBrand&&!/\b(APPLE|IPHONE|IPAD|MACBOOK)\b/.test(n))return null;
-  if(/\bIPHONE\b/.test(n))return "iPhone";
-  if(/\bIPAD\b/.test(n))return "iPad";
-  if((type==="MAC"||/\bMACBOOK\b|\bMAC BOOK\b/.test(n))&&appleBrand&&group==="DEVICES")return "MacBook";
+  if(type==="IPHONE"||/\bIPHONE\b/.test(n))return "iPhone";
+  if(type==="IPAD"||/\bIPAD\b/.test(n))return "iPad";
+  if((/^(MAC|MACBOOK|MAC BOOK)$/.test(type)||/\b(MACBOOK|MAC BOOK|MBA|MBP|MBN)\b/.test(n))&&appleBrand&&group==="DEVICES")return "MacBook";
   if(n.includes("WATCH")||type.includes("WATCH"))return "Apple Watch";
   return null;
 };
@@ -1516,7 +1516,7 @@ export default function DigiplusOperationalEngine() {
     if (b === "APPLE") {
       if (p.includes("IPHONE")) return "iPhone";
       if (p.includes("IPAD")) return "iPad";
-      if (p.includes("MAC") || p.includes("BOOK")) return "MacBook";
+      if (classifyAppleDeviceForReports(t)==="MacBook") return "MacBook";
       if (p.includes("WATCH")) return "Apple Watch";
       if (p.includes("AIRPOD")) return "AirPods";
       return "Apple Other";
@@ -1834,7 +1834,7 @@ export default function DigiplusOperationalEngine() {
       if (t.brand === "APPLE") {
         if (p.includes("IPHONE")) return "iPhone";
         if (p.includes("IPAD")) return "iPad";
-        if (p.includes("MAC")) return "MacBook";
+        if (classifyAppleDeviceForReports(t)==="MacBook") return "MacBook";
         if (p.includes("WATCH")) return "Apple Watch";
         if (p.includes("AIRPOD")) return "AirPods";
         return "Apple Other";
@@ -2108,7 +2108,7 @@ export default function DigiplusOperationalEngine() {
 
     const iphoneStr = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPHONE"));
     const ipadStr = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPAD"));
-    const macbookStr = calcSub((t) => t.brand === "APPLE" && ((t.productName || "").toUpperCase().includes("MAC") || (t.productName || "").toUpperCase().includes("BOOK")));
+    const macbookStr = calcSub((t) => classifyAppleDeviceForReports(t)==="MacBook");
     const watchStr = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("WATCH"));
 
     const samsungStr = calcSub((t) => t.brand === "SAMSUNG" && t.groupCategory === "DEVICES");
@@ -2212,7 +2212,7 @@ _Diperbarui via Digiplus Store Operations Engine._`;
 
     const iphoneText = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPHONE"));
     const ipadText = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPAD"));
-    const macbookText = calcSub((t) => t.brand === "APPLE" && ((t.productName || "").toUpperCase().includes("MAC") || (t.productName || "").toUpperCase().includes("BOOK")));
+    const macbookText = calcSub((t) => classifyAppleDeviceForReports(t)==="MacBook");
     const watchText = calcSub((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("WATCH"));
 
     const samsungText = calcSub((t) => t.brand === "SAMSUNG" && t.groupCategory === "DEVICES");
@@ -2379,7 +2379,7 @@ Indosat IM3 : ${isatText}`;
       };
       const detail = (t: RawTransaction) => {
         const group = classify(t);
-        if (group === "Apple Devices") return /IPHONE/i.test(t.productName) ? "iPhone" : /IPAD/i.test(t.productName) ? "iPad" : /MAC/i.test(t.productName) ? "Mac" : /WATCH/i.test(t.productName) ? "Watch" : /AIRPODS?/i.test(t.productName) ? "AirPods" : "Other Apple";
+        if (group === "Apple Devices") return (classifyAppleDeviceForReports(t)==="MacBook"?"Mac":classifyAppleDeviceForReports(t)==="Apple Watch"?"Watch":classifyAppleDeviceForReports(t)||"Other Apple");
         if (group === "Android Devices") return t.brand || "Other Android";
         if (group === "VAS") return /QOALA/i.test(t.productName + " " + t.brand) ? "Qoala" : (t.brand || t.productType || "Other VAS");
         if (group === "Accessories") return t.productType || t.brand || "Other Accessories";
@@ -2441,7 +2441,7 @@ Indosat IM3 : ${isatText}`;
       const compact=(n:number)=>"Rp "+(n/1000000).toLocaleString("id-ID",{maximumFractionDigits:2})+" jt";
       const appleKind=(t:RawTransaction)=>{
         const p=String(t.productName||"").toUpperCase();
-        return /IPHONE/.test(p)?"iPhone":/IPAD/.test(p)?"iPad":/MACBOOK|(^|\W)MAC(\W|$)/.test(p)?"MacBook":/WATCH/.test(p)?"Apple Watch":"Other";
+        return classifyAppleDeviceForReports(t)||"Other";
       };
       const androidBrands=["Samsung","Oppo","Xiaomi","Huawei","Motorola","Infinix"];
       const androidKind=(t:RawTransaction)=>{
@@ -3404,7 +3404,7 @@ Indosat IM3 : ${isatText}`;
                     const appleSubDetails=(items:typeof activeTransactions)=>(
                       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                         {appleSubCategories.map(sub=>{
-                          const matched=items.filter(t=>(t.productName||"").toUpperCase().includes(sub.filterKey));
+                          const matched=items.filter(t=>classifyAppleDeviceForReports(t)===sub.label);
                           const value=matched.reduce((a,t)=>a+(Number(t.amount)||0),0);
                           const qty=matched.reduce((a,t)=>a+Math.max(0,Number(t.qty)||0),0);
                           const target=appleSubTarget(sub.targetKey);
@@ -3688,7 +3688,7 @@ Indosat IM3 : ${isatText}`;
 
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
                               {subList.map((sub, idx) => {
-                                const subItems = items.filter((t) => (t.productName || "").toUpperCase().includes(sub.filterKey));
+                                const subItems = items.filter((t) => classifyAppleDeviceForReports(t)===sub.label);
                                 const subActual = subItems.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
                                 const subTarget = selectedMonth !== targetSheetMonth ? 0 : Math.round((categoryTargets[sub.targetKey] || 0) * (periodType === "monthly" ? 1 : overviewStats.target > 0 && storeTotalTarget > 0 ? overviewStats.target / storeTotalTarget : 0));
                                 const subAchv = subTarget>0?calcAchv(subActual, subTarget):null;
@@ -4021,7 +4021,7 @@ Indosat IM3 : ${isatText}`;
                         return "Lainnya";
                       };
                       const specs=[
-                        {title:"Apple Devices",filter:(t:RawTransaction)=>category(t)==="Apple Devices",detail:(t:RawTransaction)=>/IPHONE|IPAD|MACBOOK|AIRPODS|WATCH/i.exec(t.productName)?.[0]||t.productType||"Apple"},
+                        {title:"Apple Devices",filter:(t:RawTransaction)=>category(t)==="Apple Devices",detail:(t:RawTransaction)=>classifyAppleDeviceForReports(t)||t.productType||"Apple"},
                         {title:"Android Devices",filter:(t:RawTransaction)=>category(t)==="Android Devices",detail:(t:RawTransaction)=>["SAMSUNG","OPPO","HUAWEI","XIAOMI","MOTOROLA","INFINIX"].find(x=>(t.brand+" "+t.productName).toUpperCase().includes(x))||t.brand||"Android Lainnya"},
                         {title:"Accessories (All Category)",filter:(t:RawTransaction)=>category(t)==="Accessories",detail:(t:RawTransaction)=>t.productType||t.brand||"Accessories"},
                         {title:"Accessories Referensi (Brand Focus)",filter:(t:RawTransaction)=>category(t)==="Accessories"&&focus.some(x=>(t.supplier+" "+t.brand+" "+t.productName).toUpperCase().includes(x)),detail:(t:RawTransaction)=>focus.find(x=>(t.supplier+" "+t.brand+" "+t.productName).toUpperCase().includes(x))||"Lainnya"},
@@ -4279,7 +4279,7 @@ return <div className="space-y-5">
                       const android=rows.filter(t=>t.groupCategory==="DEVICES"&&["SAMSUNG","OPPO","HUAWEI","XIAOMI","REDMI","MOTOROLA","INFINIX"].includes(t.brand));
                       const acc=rows.filter(t=>t.groupCategory==="ACCESSORIES"&&!/\bAIRPODS?\b/i.test(t.productName||""));
                       const vas=rows.filter(t=>t.groupCategory==="VAS");
-                      const defs:[string,string,RawTransaction[]][] = label==="Apple Devices"?[["iPhone","iphone",apple.filter(t=>name(t).includes("IPHONE"))],["iPad","ipad",apple.filter(t=>name(t).includes("IPAD"))],["MacBook","macbook",apple.filter(t=>name(t).includes("MAC"))],["Apple Watch","applewatch",apple.filter(t=>name(t).includes("WATCH"))],["AirPods","airpods",apple.filter(t=>name(t).includes("AIRPOD"))]]:label==="Android Devices"?["SAMSUNG","OPPO","XIAOMI","HUAWEI","MOTOROLA","INFINIX"].map(b=>[b,b.toLowerCase(),android.filter(t=>t.brand===b||(b==="XIAOMI"&&t.brand==="REDMI"))]):label==="VAS"?["QOALA","TELKOMSEL","INDOSAT","XL"].map(b=>[b,b.toLowerCase(),vas.filter(t=>t.brand===b||name(t).includes(b))]):[...new Set(acc.map(t=>t.supplier||"Unknown"))].map(b=>[b,"",acc.filter(t=>(t.supplier||"Unknown")===b)]);
+                      const defs:[string,string,RawTransaction[]][] = label==="Apple Devices"?[["iPhone","iphone",apple.filter(t=>classifyAppleDeviceForReports(t)==="iPhone")],["iPad","ipad",apple.filter(t=>classifyAppleDeviceForReports(t)==="iPad")],["MacBook","macbook",apple.filter(t=>classifyAppleDeviceForReports(t)==="MacBook")],["Apple Watch","applewatch",apple.filter(t=>classifyAppleDeviceForReports(t)==="Apple Watch")],["AirPods","airpods",apple.filter(t=>classifyAppleDeviceForReports(t)==="AirPods")]]:label==="Android Devices"?["SAMSUNG","OPPO","XIAOMI","HUAWEI","MOTOROLA","INFINIX"].map(b=>[b,b.toLowerCase(),android.filter(t=>t.brand===b||(b==="XIAOMI"&&t.brand==="REDMI"))]):label==="VAS"?["QOALA","TELKOMSEL","INDOSAT","XL"].map(b=>[b,b.toLowerCase(),vas.filter(t=>t.brand===b||name(t).includes(b))]):[...new Set(acc.map(t=>t.supplier||"Unknown"))].map(b=>[b,"",acc.filter(t=>(t.supplier||"Unknown")===b)]);
                       const data=defs.map(([n,k,items])=>({n,items,actual:items.reduce((v,t)=>v+(Number(t.amount)||0),0),target:k&&Number(targets[k])>0?Number(targets[k])*targetScale:null}));
                       return <div className="rounded-xl border border-slate-400/25 p-3 space-y-2 bg-slate-500/5"><div className="flex justify-between items-center"><strong>{label} · {p.name}</strong><button type="button" onClick={()=>setMatrixLob("")} aria-label="Close detail">×</button></div>{mobile?<div className="space-y-2">{data.map(d=><details key={d.n} className="rounded-lg border border-slate-400/20 p-2"><summary className="cursor-pointer"><strong>{d.n}</strong><div>{money(d.actual)}</div>{progress(d.target?d.actual/d.target*100:null)}</summary><div className="grid grid-cols-2 gap-2 mt-2 text-xs"><div>Target<br/>{money(d.target)}</div><div>Actual<br/>{money(d.actual)}</div><div>Achievement %<br/>{d.target?(d.actual/d.target*100).toFixed(1)+"%":"N/A"}</div><div>Variance<br/>{variance(d.actual,d.target)}</div></div></details>)}</div>:<table className="w-full table-fixed text-xs"><thead><tr>{["Category","Target","Actual","Ach %","Variance"].map(h=><th key={h} className="text-left p-2">{h}</th>)}</tr></thead><tbody>{data.map(d=><tr key={d.n} className="border-t border-slate-400/20"><td className="p-2 break-words">{d.n}</td><td className="p-2 break-words">{compact(d.target)}</td><td className="p-2 break-words">{compact(d.actual)}</td><td className="p-2">{progress(d.target?d.actual/d.target*100:null)}</td><td className="p-2 break-words">{variance(d.actual,d.target)}</td></tr>)}</tbody></table>}<p className="text-[10px] text-slate-500">N/A: target subkategori belum tersedia.</p></div>;
                     };
@@ -4301,7 +4301,7 @@ return <div className="space-y-5">
                     const vas = rows.filter(t=>t.groupCategory==="VAS");
                     const name = (t:RawTransaction)=>(t.productName||"").toUpperCase();
                     const groups = [
-                      {title:"Apple Devices",items:apple,sub:[["iPhone",apple.filter(t=>name(t).includes("IPHONE"))],["iPad",apple.filter(t=>name(t).includes("IPAD"))],["MacBook",apple.filter(t=>name(t).includes("MAC"))],["Apple Watch",apple.filter(t=>name(t).includes("WATCH"))],["AirPods",apple.filter(t=>name(t).includes("AIRPOD"))]] as [string,RawTransaction[]][]},
+                      {title:"Apple Devices",items:apple,sub:[["iPhone",apple.filter(t=>classifyAppleDeviceForReports(t)==="iPhone")],["iPad",apple.filter(t=>classifyAppleDeviceForReports(t)==="iPad")],["MacBook",apple.filter(t=>classifyAppleDeviceForReports(t)==="MacBook")],["Apple Watch",apple.filter(t=>classifyAppleDeviceForReports(t)==="Apple Watch")],["AirPods",apple.filter(t=>classifyAppleDeviceForReports(t)==="AirPods")]] as [string,RawTransaction[]][]},
                       {title:"Android Devices",items:android,sub:["SAMSUNG","OPPO","HUAWEI","XIAOMI","MOTOROLA","INFINIX"].map(b=>[b,android.filter(t=>t.brand===b || (b==="XIAOMI" && t.brand==="REDMI"))] as [string,RawTransaction[]])},
                       {title:"Accessories",items:accessories,sub:[...new Set(accessories.map(t=>t.supplier||"Supplier Tidak Diketahui"))].map(b=>[b,accessories.filter(t=>(t.supplier||"Supplier Tidak Diketahui")===b)] as [string,RawTransaction[]])},
                       {title:"VAS",items:vas,sub:["QOALA","TELKOMSEL","INDOSAT","XL"].map(b=>[b,vas.filter(t=>t.brand===b || name(t).includes(b))] as [string,RawTransaction[]])}
@@ -4476,7 +4476,7 @@ return <div className="space-y-5">
 
                     const appleIphone = getMetrics((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPHONE"));
                     const appleIpad = getMetrics((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("IPAD"));
-                    const appleMac = getMetrics((t) => t.brand === "APPLE" && ((t.productName || "").toUpperCase().includes("MAC") || (t.productName || "").toUpperCase().includes("BOOK")));
+                    const appleMac = getMetrics((t) => classifyAppleDeviceForReports(t)==="MacBook");
                     const appleWatch = getMetrics((t) => t.brand === "APPLE" && (t.productName || "").toUpperCase().includes("WATCH"));
 
                     const androidSamsung = getMetrics((t) => t.brand === "SAMSUNG" && t.groupCategory === "DEVICES");
