@@ -162,7 +162,14 @@ async function token(){
  const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:unsigned+"."+sign.sign(a.private_key).toString("base64url")})});
  const d=await r.json();if(!r.ok||!d.access_token)throw Error("Google OAuth gagal");return String(d.access_token);
 }
-async function google(access:string,path:string,body?:unknown){const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+SHEET+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw Error("Google Sheets: "+String(d.error?.message||r.status).slice(0,220));return d}
+async function google(access:string,path:string,body?:unknown){
+ for(let attempt=0;;attempt++){
+  const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+SHEET+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+  const d=await r.json();if(r.ok)return d;
+  if(r.status===429&&!body&&attempt<2){const retry=Number(r.headers.get("Retry-After")||0);await new Promise(resolve=>setTimeout(resolve,Math.min(6000,Math.max(retry*1000,1000*2**attempt)+Math.random()*300)));continue}
+  const error=Object.assign(new Error(r.status===429?"Kuota baca/tulis Google Sheets sedang penuh. Tunggu sekitar 60 detik lalu Refresh / Deteksi; jangan ulangi approval sebelum memeriksa status.":"Google Sheets: "+String(d.error?.message||r.status).slice(0,220)),{status:r.status});throw error;
+ }
+}
 async function parseFile(filename:unknown,encoded:unknown){
  const XLSX=await import("xlsx");
  if(typeof filename!=="string"||filename.length>180||!/\.(xls|xlsx)$/i.test(filename))throw Error("Pilih file Salespersonwise .xls atau .xlsx.");
@@ -227,8 +234,16 @@ async function masterSnapshot(access:string){
  const meta=await google(access,"?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))");
  const sheets=meta.sheets.map((s:any)=>s.properties), master=sheets.find((s:any)=>s.sheetId===MASTER_ID&&s.title==="Master"), audit=sheets.find((s:any)=>s.title===AUDIT_TAB);
  if(!master||master.gridProperties.columnCount<17||!sheets.some((s:any)=>s.title==="Deteksi Produk Blank"))throw Error("Struktur Master/Deteksi Produk Blank berubah.");
- const read=async(range:string,render="UNFORMATTED_VALUE")=>(await google(access,"/values/"+encodeURIComponent(range)+"?valueRenderOption="+render)).values||[];
- const [rows,formulas,types,detected,history]=await Promise.all([read("'Master'!A1:F"+master.gridProperties.rowCount),read("'Master'!E1:F"+master.gridProperties.rowCount,"FORMULA"),read("'Master'!P1:Q100"),read("'Deteksi Produk Blank'!C5:G"),audit?read("'"+AUDIT_TAB+"'!A:J"):Promise.resolve([])]);
+ const batch=async(ranges:string[],render:string)=>{
+  const params=new URLSearchParams({valueRenderOption:render});
+  ranges.forEach(r=>params.append("ranges",r));
+  const d=await google(access,"/values:batchGet?"+params.toString());
+  if(!Array.isArray(d.valueRanges)||d.valueRanges.length!==ranges.length)throw Error("Respons batch Master tidak lengkap.");
+  return d.valueRanges.map((v:any)=>v.values||[]);
+ };
+ const ranges=["'Master'!A1:F"+master.gridProperties.rowCount,"'Master'!P1:Q100","'Deteksi Produk Blank'!C5:G",...(audit?["'"+AUDIT_TAB+"'!A:J"]:[])];
+ const [rows,types,detected,history=[]]=await batch(ranges,"UNFORMATTED_VALUE");
+ const [formulas]=await batch(["'Master'!E1:F"+master.gridProperties.rowCount],"FORMULA");
  if(rows[0]?.slice(0,6).join("|")!=="Brand|SAP Article|SAP Description|Product Type|Detail Product Type|Group Category"||detected[0]?.slice(0,2).join("|")!=="SAP Article|SAP Description")throw Error("Header Master atau Deteksi Produk Blank tidak sesuai.");
  if(audit&&history[0]?.join("|")!=="SAP Article|SAP Description|Brand|Product Type|Manual Detail|Status|Updated At|Actor|Original E|Previous Values")throw Error("Header PRODUCT_CLASSIFICATION tidak sesuai.");
  const allowed=new Map<string,string>();for(const r of types)if(r[0]&&r[1]&&!allowed.has(key(r[0])))allowed.set(key(r[0]),txt(r[0]));
@@ -289,7 +304,7 @@ function formulaFor(row:number,original:string,manual:string){
 }
 async function productMaster(access:string,action:string,body:any={}){
  const s=await masterSnapshot(access);
- const present=()=>({items:s.items.map(({original,...x})=>x),brands:s.brands,types:[...s.allowed.values()].sort(),revision:s.revision,detected:s.items.filter(x=>x.detected).length,duplicates:s.items.filter(x=>x.status==="DUPLICATE").length});
+ const present=(snapshot=s)=>({items:snapshot.items.map(({original,...x})=>x),brands:snapshot.brands,types:[...snapshot.allowed.values()].sort(),revision:snapshot.revision,detected:snapshot.items.filter(x=>x.detected).length,duplicates:snapshot.items.filter(x=>x.status==="DUPLICATE").length});
  if(action==="status")return present();
  if(!["sync","approve"].includes(action))throw Error("Action Product Master tidak valid");
  if(action==="approve"&&(!Array.isArray(body.items)||!body.items.length||body.items.length>200))throw Error("Pilih maksimal 200 artikel.");
@@ -302,7 +317,7 @@ async function productMaster(access:string,action:string,body:any={}){
   return {...x,brand,type,manual};
  });
  if(new Set(work.map((x:any)=>key(x.article))).size!==work.length)throw Error("Artikel ganda pada permintaan.");
- if(!work.length)return {added:0,updated:0,pending:s.items.filter(x=>x.status==="PENDING").length,duplicates:s.items.filter(x=>x.status==="DUPLICATE").length};
+ if(!work.length)return {added:0,updated:0,pending:s.items.filter(x=>x.status==="PENDING").length,...present()};
  const requests:any[]=[], logs:any[]=[];let next=s.last+1,added=0,updated=0;
  const auditId=s.audit?.sheetId??196120726;
  if(!s.audit)requests.push({addSheet:{properties:{sheetId:auditId,title:AUDIT_TAB,gridProperties:{rowCount:1000,columnCount:10,frozenRowCount:1}}}},{updateCells:{start:{sheetId:auditId,rowIndex:0,columnIndex:0},rows:[{values:["SAP Article","SAP Description","Brand","Product Type","Manual Detail","Status","Updated At","Actor","Original E","Previous Values"].map(v=>mkCell(v))}],fields:"userEnteredValue"}});
@@ -323,8 +338,12 @@ async function productMaster(access:string,action:string,body:any={}){
  // Recheck before writing; Sheets has no atomic compare-and-swap across serverless instances.
  const fresh=await masterSnapshot(access);if(fresh.revision!==s.revision)throw Error("Master berubah saat proses. Muat ulang dan coba lagi.");
  await google(access,":batchUpdate",{requests});
- const after=await masterSnapshot(access);
- return {added,updated,pending:after.items.filter(x=>x.status==="PENDING").length,duplicates:after.items.filter(x=>x.status==="DUPLICATE").length,items:after.items.map(({original,...x})=>x)};
+ try{
+  const after=await masterSnapshot(access);
+  return {added,updated,pending:after.items.filter(x=>x.status==="PENDING").length,...present(after)};
+ }catch(e:any){
+  return {added,updated,committed:true,refreshRequired:true,message:"Perubahan Master dan Audit Log berhasil disimpan. Pembacaan ulang belum berhasil: "+String(e.message||"").slice(0,240)};
+ }
 }
 
 async function handleRawRequest(req:any,res:any){
@@ -353,7 +372,7 @@ async function handleRawRequest(req:any,res:any){
   await google(access,":batchUpdate",{requests:[{updateCells:{range:{sheetId:SHEET_ID,startRowIndex:0,endRowIndex:old.n,startColumnIndex:12,endColumnIndex:15},rows:cells,fields:"userEnteredValue"}},{updateCells:{start:{sheetId:SHEET_ID,rowIndex:0,columnIndex:12},rows:[{values:[{note:JSON.stringify(stamp)}]}],fields:"note"}}]});
   let classification:any;try{classification=await productMaster(access,"sync")}catch(e:any){classification={error:String(e.message||e)}}
   return res.status(200).json({ok:true,lastUpload:stamp,classification});
- }catch(e){return res.status(400).json({error:e instanceof Error?e.message:"Gagal memproses Salespersonwise"})}
+ }catch(e){return res.status((e as any)?.status===429?429:400).json({error:e instanceof Error?e.message:"Gagal memproses Salespersonwise"})}
 }
 
  return handleRawRequest(req,res);
