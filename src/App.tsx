@@ -71,8 +71,8 @@ function AndroidBrandPerformance({groups,total,onOpen}:{groups:{name:string,qty:
  </section>;
 }
 
-function PriceCenter({isAdmin,isDark,transactions}:{isAdmin:boolean,isDark:boolean,transactions:RawTransaction[]}) {
- return <div className="space-y-6"><LivePriceCatalog isDark={isDark} isAdmin={isAdmin}/><StockIntelligence isDark={isDark} transactions={transactions}/></div>;
+function PriceCenter({isAdmin,isDark,mode,onNavigate}:{isAdmin:boolean,isDark:boolean,mode:"price"|"soh",onNavigate:(mode:"price"|"soh")=>void}) {
+ return <LivePriceCatalog isDark={isDark} isAdmin={isAdmin} mode={mode} onNavigate={onNavigate}/>;
 }
 
 function StoreForecastOverview({transactions,selectedMonth,isDark}:{transactions:RawTransaction[],selectedMonth:string,isDark:boolean}){
@@ -213,6 +213,8 @@ type MenuTab =
   | "customer-engagement"
   | "whiteboard"
   | "price-center"
+  | "stock-on-hand"
+  | "stock-intelligence"
   | "cheatsheet-promo"
   | "accessories-scanner"
   | "store-traffic"
@@ -2653,7 +2655,9 @@ Indosat IM3 : ${isatText}`;
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
+    { id: "stock-on-hand", label: "Stock on Hand", icon: Package, group: "Operations" },
     { id: "price-center", label: "Price List & Promo", icon: Tags, group: "Operations" },
+    { id: "stock-intelligence", label: "Smart Inventory Intelligence", icon: Layers, group: "Operations" },
     { id: "cheatsheet-promo", label: "Cheatsheet Promo", icon: Tags, group: "Operations" },
     { id: "accessories-scanner", label: "Cek Harga Accessories", icon: ScanBarcode, group: "Operations" },
     { id: "store-traffic", label: "Store Traffic", icon: Footprints, group: "Operations" },
@@ -3098,8 +3102,8 @@ Indosat IM3 : ${isatText}`;
 
             {activeTab === "store-overview" && <div className="sm:hidden mb-3 rounded-2xl border border-slate-200/70 dark:border-white/10 bg-white dark:bg-[#1c2433] p-3 shadow-sm">
               <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400 mb-2.5">Quick Access</div>
-              <div className="grid grid-cols-3 gap-2">
-                {([{id:"accessories-scanner",label:"Scan Barcode",icon:ScanBarcode},{id:"price-center",label:"Price List",icon:Tags},{id:"cheatsheet-promo",label:"Promo",icon:TicketPercent}] as const).map(item=><button key={item.id} type="button" onClick={()=>setActiveTab(item.id as MenuTab)} className="min-w-0 min-h-[76px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-slate-800/70 flex flex-col items-center justify-center gap-2 px-1 active:scale-[0.97] transition-transform text-slate-800 dark:text-white"><item.icon size={22} strokeWidth={1.8} className="text-sky-600 dark:text-sky-300"/><span className="text-[11px] font-semibold text-center leading-tight">{item.label}</span></button>)}
+              <div className="grid grid-cols-4 gap-2">
+                {([{id:"accessories-scanner",label:"Scan Barcode",icon:ScanBarcode},{id:"price-center",label:"Price List",icon:Tags},{id:"stock-on-hand",label:"SOH",icon:Package},{id:"cheatsheet-promo",label:"Promo",icon:TicketPercent}] as const).map(item=><button key={item.id} type="button" onClick={()=>setActiveTab(item.id as MenuTab)} className="min-w-0 min-h-[76px] rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-slate-800/70 flex flex-col items-center justify-center gap-2 px-1 active:scale-[0.97] transition-transform text-slate-800 dark:text-white"><item.icon size={22} strokeWidth={1.8} className="text-sky-600 dark:text-sky-300"/><span className="text-[11px] font-semibold text-center leading-tight">{item.label}</span></button>)}
               </div>
             </div>}
             <div className={`sm:hidden rounded-2xl border border-slate-200/70 dark:border-white/10 bg-white dark:bg-[#1c2433] p-3.5 space-y-3 shadow-sm`}>
@@ -3247,7 +3251,8 @@ Indosat IM3 : ${isatText}`;
               )}
               {activeTab === "nirwana" && <NirwanaTracking staff={staffList} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesId===ADMIN_ID} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
-              {activeTab === "price-center" && <PriceCenter isAdmin={currentSalesId===ADMIN_ID} isDark={isDark} transactions={transactions}/>}
+              {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesId===ADMIN_ID} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
+              {activeTab === "stock-intelligence" && <StockIntelligence isDark={isDark} transactions={transactions}/>}
               {activeTab === "cheatsheet-promo" && <CheatsheetPromo isDark={isDark} isAdmin={currentSalesId===ADMIN_ID}/>}
               {activeTab === "accessories-scanner" && <AccessoriesScanner isDark={isDark}/>}
               {activeTab === "whiteboard" && (
