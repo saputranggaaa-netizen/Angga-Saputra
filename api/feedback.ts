@@ -1,5 +1,5 @@
 import {createSign,randomUUID,timingSafeEqual,createHmac,scryptSync} from "node:crypto";
-import {validSession} from "./_admin-session";
+
 const spreadsheet="1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 const tab="'FEEDBACK TIM'";
 const clean=(s:any)=>String(s??"").trim().slice(0,120);
@@ -31,6 +31,14 @@ async function sheets(method:string,range:string,body?:any,extra=""){
 const ADMIN_ID="22008089";
 const COOKIE="digiplus_feedback_session";
 const secret=()=>process.env.ADMIN_SESSION_SECRET||process.env.PRICE_LIST_UPLOAD_ADMIN_KEY||"";
+// Keep this serverless handler self-contained for Node ESM runtime.
+function validSession(req:any){
+ const k=secret();if(k.length<20)return false;
+ const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("digiplus_admin_session="))?.slice("digiplus_admin_session=".length)||"";
+ const [payload,sig,...extra]=raw.split(".");
+ if(!payload||!sig||extra.length||!safe(sig,createHmac("sha256",k).update(payload).digest("base64url")))return false;
+ try{const p=JSON.parse(Buffer.from(payload,"base64url").toString());return p.role==="store-leader"&&typeof p.exp==="number"&&p.exp>Date.now()}catch{return false}
+}
 const cookie=(value:string,maxAge:number)=>COOKIE+"="+value+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+maxAge;
 const config=()=>{try{return JSON.parse(process.env.FEEDBACK_STAFF_CREDENTIALS_JSON||"{}")}catch{return {}}};
 const directory=()=>{try{return JSON.parse(process.env.STAFF_DIRECTORY_JSON||"{}")}catch{return {}}};
