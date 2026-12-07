@@ -215,11 +215,124 @@ async function current(access:string){
  const dates=[...new Set(rows.filter(r=>!str(r[1])&&!str(r[2])).map(r=>iso(r[0])).filter(Boolean))].sort();
  return {n,rows,revision:sha({rows,n,note}),date:dates[0]||"",endDate:dates.at(-1)||"",dates,lastUpload};
 }
+
+const MASTER_ID=921498224, AUDIT_TAB="PRODUCT_CLASSIFICATION";
+const txt=(x:any)=>String(x??"").trim(), key=(x:any)=>txt(x).toUpperCase();
+const blank=(x:any)=>!txt(x)||txt(x)==="0";
+const excluded=(a:string,d:string)=>["ZMZPRDIGIMAP","ZMZDIGIPLUSPBS"].includes(key(a))||/warranty card|paper bag/i.test(d)||a==="Tidak ada data produk kosong";
+const q=(s:string)=>'"'+s.replace(/"/g,'""')+'"';
+const mkCell=(v:string,formula=false)=>({userEnteredValue:formula?{formulaValue:v}:{stringValue:v}});
+const cell=(id:number,row:number,col:number,v:string,formula=false)=>({updateCells:{start:{sheetId:id,rowIndex:row-1,columnIndex:col-1},rows:[{values:[mkCell(v,formula)]}],fields:"userEnteredValue"}});
+async function masterSnapshot(access:string){
+ const meta=await google(access,"?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))");
+ const sheets=meta.sheets.map((s:any)=>s.properties), master=sheets.find((s:any)=>s.sheetId===MASTER_ID&&s.title==="Master"), audit=sheets.find((s:any)=>s.title===AUDIT_TAB);
+ if(!master||master.gridProperties.columnCount<17||!sheets.some((s:any)=>s.title==="Deteksi Produk Blank"))throw Error("Struktur Master/Deteksi Produk Blank berubah.");
+ const read=async(range:string,render="UNFORMATTED_VALUE")=>(await google(access,"/values/"+encodeURIComponent(range)+"?valueRenderOption="+render)).values||[];
+ const [rows,formulas,types,detected,history]=await Promise.all([read("'Master'!A1:F"+master.gridProperties.rowCount),read("'Master'!E1:F"+master.gridProperties.rowCount,"FORMULA"),read("'Master'!P1:Q100"),read("'Deteksi Produk Blank'!C5:G"),audit?read("'"+AUDIT_TAB+"'!A:J"):Promise.resolve([])]);
+ if(rows[0]?.slice(0,6).join("|")!=="Brand|SAP Article|SAP Description|Product Type|Detail Product Type|Group Category"||detected[0]?.slice(0,2).join("|")!=="SAP Article|SAP Description")throw Error("Header Master atau Deteksi Produk Blank tidak sesuai.");
+ if(audit&&history[0]?.join("|")!=="SAP Article|SAP Description|Brand|Product Type|Manual Detail|Status|Updated At|Actor|Original E|Previous Values")throw Error("Header PRODUCT_CLASSIFICATION tidak sesuai.");
+ const allowed=new Map<string,string>(types.filter((r:any[])=>r[0]&&r[1]).map((r:any[])=>[key(r[0]),txt(r[0])]));
+ const existing=new Map<string,number[]>(), brands=new Set<string>(), latest=new Map<string,any[]>();let last=1;
+ rows.slice(1).forEach((r:any[],i:number)=>{if(r.slice(0,4).some(x=>txt(x)))last=i+2;if(r[0])brands.add(key(r[0]));if(r[1]){const k=key(r[1]);existing.set(k,[...(existing.get(k)||[]),i+2])}});
+ history.slice(1).forEach((r:any[])=>{if(r[0])latest.set(key(r[0]),r)});
+ const brandList=[...brands].sort((a,b)=>b.length-a.length);
+ function suggest(article:string,desc:string){
+  const d=key(desc), a=key(article), words=d.split(/\s+/);
+  const candidates=rows.filter((r:any[])=>r[1]&&r[0]&&r[3]&&key(r[2])===d);
+  let brand=candidates.length&&new Set(candidates.map((r:any[])=>key(r[0]))).size===1?key(candidates[0][0]):"";
+  const prefixBrands:Record<string,string>={APP:"APPLE",UNQ:"UNIQ",XMI:"XIAOMI",OPP:"OPPO",IFX:"INFINIX",HUA:"HUAWEI",MOT:"MOTOROLA"};
+  if(!brand){const prefix=Object.keys(prefixBrands).find(p=>a.startsWith(p));if(prefix&&brands.has(prefixBrands[prefix]))brand=prefixBrands[prefix]}
+  if(!brand)brand=brandList.find(b=>d===b||d.startsWith(b+" "))||"";
+  if(!brand&&/^(REDMI|POCO)\b/.test(d)&&a.startsWith("XMI"))brand="XIAOMI";
+  let type="";
+  if(candidates.length&&new Set(candidates.map((r:any[])=>key(r[3]))).size===1)type=key(candidates[0][3]);
+  if(!type){
+   if(/\b(CASE|CASING|MAGCLICK|SWIVIX|KICKSTAND|KICKSTA)\b/.test(d)||/\bCA\s+IP\d/.test(d))type="CASE";
+   else if(/TEMPERED|SCREEN PROTECTOR|FRONT SCREEN/.test(d))type="SCREEN PROTECTOR";
+   else if(/\b(CHARGER|POWER ADAPTER)\b/.test(d))type="CHARGER";
+   else if(/\bPOWER\s?BANK\b/.test(d))type="POWERBANK";
+   else if(/\b(CABLE|KABEL|CONNECTOR)\b/.test(d))type="CONNECTOR";
+   else if(/\b(BAND|STRAP)\b/.test(d)&&!/^APPLE WATCH \d|^APPLE WATCH ULTRA/.test(d))type="BAND";
+   else if(brand==="APPLE"&&a.startsWith("APP")){
+    if(/^APPLE WATCH (?:\d|ULTRA|SE\b|SERIES)/.test(d))type="APPLE WATCH";
+    else if(/^IPHONE\b/.test(d))type="IPHONE";
+    else if(/^IPAD\b/.test(d))type="IPAD";
+    else if(/^MACBOOK\b|^IMAC\b|^MAC MINI\b/.test(d))type="MAC";
+    else if(/^AIRPODS\b/.test(d))type="AIRPODS";
+   }
+   else if(brand==="QOALA"&&/PROTEKSI|PROTECTION/.test(d))type="PROTEKSI";
+   else if(["TELKOMSEL","XL","INDOSAT"].includes(brand))type="PROVIDER";
+  }
+  if(!type&&brand){
+   const tokens=words.slice(0,3).join(" ");
+   const peers=rows.filter((r:any[])=>r[1]&&key(r[0])===brand&&key(r[2]).startsWith(tokens+" ")&&allowed.has(key(r[3])));
+   const distinct=new Set(peers.map((r:any[])=>key(r[3])));
+   if(peers.length>=2&&distinct.size===1)type=[...distinct][0] as string;
+  }
+  return {brand,type:allowed.get(type)||"",detail:desc};
+ }
+ const candidates=new Map<string,{article:string;desc:string}>();
+ for(const r of detected.slice(1)){const article=txt(r[0]),desc=txt(r[1]);if(article&&desc&&!excluded(article,desc)){const k=key(article);if(candidates.has(k)&&candidates.get(k)!.desc!==desc)throw Error("Description berbeda untuk artikel "+article);candidates.set(k,{article,desc})}}
+ for(const r of latest.values())if(r[5]==="PENDING"||r[5]==="APPROVED"){const article=txt(r[0]),desc=txt(r[1]);if(!candidates.has(key(article)))candidates.set(key(article),{article,desc})}
+ const items=Array.from(candidates.values()).map(({article,desc})=>{
+  const k=key(article),matches=existing.get(k)||[], row=matches[0]||0, r=rows[row-1]||[],log=latest.get(k),s=suggest(article,txt(r[2])||desc);
+  const status=matches.length>1?"DUPLICATE":log?.[5]==="APPROVED"&&!blank(r[0])&&!blank(r[3])&&!blank(r[5])?"APPROVED":"PENDING";
+  return {article,desc:txt(r[2])||desc,row,brand:txt(r[0])||s.brand,type:txt(r[3])||s.type,detail:blank(r[4])?s.detail:txt(r[4]),manual:txt(log?.[4]),status,detected:detected.slice(1).some((x:any[])=>key(x[0])===k),needsSync:!row||blank(r[0])||blank(r[3])||blank(r[4]),original:log?txt(log[8]):txt(formulas[row-1]?.[0]),revision:sha({row,r,formula:formulas[row-1],log})};
+ });
+ return {master,audit,rows,formulas,allowed,brands:[...brands].sort(),items,last,history,existing,revision:sha({rows,formulas,detected,history})};
+}
+function formulaFor(row:number,original:string,manual:string){
+ const c="C"+row;
+ if(manual)return '=IF('+c+'="";"";'+q(manual)+')';
+ const orig=original.startsWith("=")?original.slice(1):original&&original!=="0"?q(original):'""';
+ return '=IF('+c+'="";"";IFERROR(IF(OR(('+orig+')=0;('+orig+')="");'+c+';('+orig+'));'+c+'))';
+}
+async function productMaster(access:string,action:string,body:any={}){
+ const s=await masterSnapshot(access);
+ const present=()=>({items:s.items.map(({original,...x})=>x),brands:s.brands,types:[...s.allowed.values()].sort(),revision:s.revision,detected:s.items.filter(x=>x.detected).length,duplicates:s.items.filter(x=>x.status==="DUPLICATE").length});
+ if(action==="status")return present();
+ if(!["sync","approve"].includes(action))throw Error("Action Product Master tidak valid");
+ if(action==="approve"&&(!Array.isArray(body.items)||!body.items.length||body.items.length>200))throw Error("Pilih maksimal 200 artikel.");
+ if(action==="approve"&&body.revision!==s.revision)throw Error("Master berubah. Muat ulang sebelum menyimpan.");
+ const work=action==="sync"?s.items.filter(x=>x.detected&&x.status!=="DUPLICATE"&&x.status!=="APPROVED"&&(x.needsSync||!s.history.some((r:any[])=>key(r[0])===key(x.article)))):body.items.map((p:any)=>{
+  const x=s.items.find(x=>key(x.article)===key(p.article));
+  if(!x||x.status==="DUPLICATE"||x.revision!==p.revision||!x.row)throw Error("Artikel berubah, belum disinkronkan, atau duplikat.");
+  const brand=key(p.brand),type=s.allowed.get(key(p.type))||"",manual=txt(p.manual);
+  if(!brand||brand.length>80||!type||manual.length>500||/[\r\n]/.test(brand))throw Error("Brand atau Product Type tidak valid untuk "+x.article);
+  return {...x,brand,type,manual};
+ });
+ if(new Set(work.map((x:any)=>key(x.article))).size!==work.length)throw Error("Artikel ganda pada permintaan.");
+ if(!work.length)return {added:0,updated:0,pending:s.items.filter(x=>x.status==="PENDING").length,duplicates:s.items.filter(x=>x.status==="DUPLICATE").length};
+ const requests:any[]=[], logs:any[]=[];let next=s.last+1,added=0,updated=0;
+ const auditId=s.audit?.sheetId??196120726;
+ if(!s.audit)requests.push({addSheet:{properties:{sheetId:auditId,title:AUDIT_TAB,gridProperties:{rowCount:1000,columnCount:10,frozenRowCount:1}}}},{updateCells:{start:{sheetId:auditId,rowIndex:0,columnIndex:0},rows:[{values:["SAP Article","SAP Description","Brand","Product Type","Manual Detail","Status","Updated At","Actor","Original E","Previous Values"].map(v=>mkCell(v))}],fields:"userEnteredValue"}});
+ for(const x of work){
+  const row=x.row||next++, old=s.rows[row-1]||[], original=x.row?x.original:txt(s.formulas[row-1]?.[0]);
+  if(row>s.master.gridProperties.rowCount)throw Error("Kapasitas Master habis. Tambah baris dengan formula terlebih dahulu.");
+  if(!x.row){
+   if(old.slice(0,4).some((v:any)=>txt(v)))throw Error("Baris Master tujuan tidak kosong.");
+   requests.push(cell(MASTER_ID,row,2,x.article),cell(MASTER_ID,row,3,x.desc));added++;
+  }else updated++;
+  if(x.brand&&(action==="approve"||blank(old[0])))requests.push(cell(MASTER_ID,row,1,x.brand));
+  if(x.type&&(action==="approve"||blank(old[3])))requests.push(cell(MASTER_ID,row,4,x.type));
+  if(!x.row||blank(old[4])||action==="approve")requests.push(cell(MASTER_ID,row,5,formulaFor(row,original,action==="approve"?x.manual:""),true));
+  if(!txt(s.formulas[row-1]?.[1]))requests.push(cell(MASTER_ID,row,6,'=IFNA(VLOOKUP(D'+row+';$P:$Q;2;0);"")',true));
+  logs.push({values:[x.article,x.desc,x.brand,x.type,action==="approve"?x.manual:"",action==="approve"?"APPROVED":"PENDING",new Date().toISOString(),"Store Leader Admin",original,JSON.stringify(old.slice(0,6))].map(v=>mkCell(String(v??"")))});
+ }
+ requests.push({appendCells:{sheetId:auditId,rows:logs,fields:"userEnteredValue"}});
+ // Recheck before writing; Sheets has no atomic compare-and-swap across serverless instances.
+ const fresh=await masterSnapshot(access);if(fresh.revision!==s.revision)throw Error("Master berubah saat proses. Muat ulang dan coba lagi.");
+ await google(access,":batchUpdate",{requests});
+ const after=await masterSnapshot(access);
+ return {added,updated,pending:after.items.filter(x=>x.status==="PENDING").length,duplicates:after.items.filter(x=>x.status==="DUPLICATE").length,items:after.items.map(({original,...x})=>x)};
+}
+
 async function handleRawRequest(req:any,res:any){
  try{
-  if(req.method==="GET"){const access=await token(),old=await current(access);return res.status(200).json({date:old.date,endDate:old.endDate,rows:old.rows.length,lastUpload:old.lastUpload})}
+  if(req.method==="GET"){const access=await token();if(req.query?.productMaster==="1")return res.status(200).json(await productMaster(access,"status"));const old=await current(access);return res.status(200).json({date:old.date,endDate:old.endDate,rows:old.rows.length,lastUpload:old.lastUpload})}
   if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
   const body=req.body??{};
+  if(req.query?.productMaster==="1"){if(body.action==="sync"&&body.confirm!=="SYNC MASTER")return res.status(400).json({error:"Konfirmasi Sync Master diperlukan."});return res.status(200).json(await productMaster(await token(),body.action,body));}
   if(!["preview","replace","backup"].includes(body.action))return res.status(400).json({error:"Tindakan tidak valid"});
   const access=await token(),old=await current(access);
   if(body.action==="backup")return res.status(200).json({rows:old.rows,date:old.date,revision:old.revision});
@@ -238,7 +351,8 @@ async function handleRawRequest(req:any,res:any){
   const cells=f.rows.map(row=>({values:row.map(v=>v===null?{}:{userEnteredValue:typeof v==="number"?{numberValue:v}:{stringValue:v}})}));
   const stamp={kind:"qf01-saleswise-upload",at:new Date().toISOString(),filename:f.filename,date:f.date,endDate:f.endDate,dates:f.dates,rows:f.rows.length,transactions:f.transactions,grand:f.grand};
   await google(access,":batchUpdate",{requests:[{updateCells:{range:{sheetId:SHEET_ID,startRowIndex:0,endRowIndex:old.n,startColumnIndex:12,endColumnIndex:15},rows:cells,fields:"userEnteredValue"}},{updateCells:{start:{sheetId:SHEET_ID,rowIndex:0,columnIndex:12},rows:[{values:[{note:JSON.stringify(stamp)}]}],fields:"note"}}]});
-  return res.status(200).json({ok:true,lastUpload:stamp});
+  let classification:any;try{classification=await productMaster(access,"sync")}catch(e:any){classification={error:String(e.message||e)}}
+  return res.status(200).json({ok:true,lastUpload:stamp,classification});
  }catch(e){return res.status(400).json({error:e instanceof Error?e.message:"Gagal memproses Salespersonwise"})}
 }
 
