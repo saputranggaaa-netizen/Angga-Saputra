@@ -231,7 +231,7 @@ async function masterSnapshot(access:string){
  const [rows,formulas,types,detected,history]=await Promise.all([read("'Master'!A1:F"+master.gridProperties.rowCount),read("'Master'!E1:F"+master.gridProperties.rowCount,"FORMULA"),read("'Master'!P1:Q100"),read("'Deteksi Produk Blank'!C5:G"),audit?read("'"+AUDIT_TAB+"'!A:J"):Promise.resolve([])]);
  if(rows[0]?.slice(0,6).join("|")!=="Brand|SAP Article|SAP Description|Product Type|Detail Product Type|Group Category"||detected[0]?.slice(0,2).join("|")!=="SAP Article|SAP Description")throw Error("Header Master atau Deteksi Produk Blank tidak sesuai.");
  if(audit&&history[0]?.join("|")!=="SAP Article|SAP Description|Brand|Product Type|Manual Detail|Status|Updated At|Actor|Original E|Previous Values")throw Error("Header PRODUCT_CLASSIFICATION tidak sesuai.");
- const allowed=new Map<string,string>(types.filter((r:any[])=>r[0]&&r[1]).map((r:any[])=>[key(r[0]),txt(r[0])]));
+ const allowed=new Map<string,string>();for(const r of types)if(r[0]&&r[1]&&!allowed.has(key(r[0])))allowed.set(key(r[0]),txt(r[0]));
  const existing=new Map<string,number[]>(), brands=new Set<string>(), latest=new Map<string,any[]>();let last=1;
  rows.slice(1).forEach((r:any[],i:number)=>{if(r.slice(0,4).some(x=>txt(x)))last=i+2;if(r[0])brands.add(key(r[0]));if(r[1]){const k=key(r[1]);existing.set(k,[...(existing.get(k)||[]),i+2])}});
  history.slice(1).forEach((r:any[])=>{if(r[0])latest.set(key(r[0]),r)});
@@ -297,7 +297,7 @@ async function productMaster(access:string,action:string,body:any={}){
  const work=action==="sync"?s.items.filter(x=>x.detected&&x.status!=="DUPLICATE"&&x.status!=="APPROVED"&&(x.needsSync||!s.history.some((r:any[])=>key(r[0])===key(x.article)))):body.items.map((p:any)=>{
   const x=s.items.find(x=>key(x.article)===key(p.article));
   if(!x||x.status==="DUPLICATE"||x.revision!==p.revision||!x.row)throw Error("Artikel berubah, belum disinkronkan, atau duplikat.");
-  const brand=key(p.brand),type=s.allowed.get(key(p.type))||"",manual=txt(p.manual);
+  const brand=key(p.brand),type=s.allowed.has(key(p.type))?(key(x.type)===key(p.type)?x.type:s.allowed.get(key(p.type))!):"",manual=txt(p.manual);
   if(!brand||brand.length>80||!type||manual.length>500||/[\r\n]/.test(brand))throw Error("Brand atau Product Type tidak valid untuk "+x.article);
   return {...x,brand,type,manual};
  });
@@ -315,9 +315,9 @@ async function productMaster(access:string,action:string,body:any={}){
   }else updated++;
   if(x.brand&&(action==="approve"||blank(old[0])))requests.push(cell(MASTER_ID,row,1,x.brand));
   if(x.type&&(action==="approve"||blank(old[3])))requests.push(cell(MASTER_ID,row,4,x.type));
-  if(!x.row||blank(old[4])||action==="approve")requests.push(cell(MASTER_ID,row,5,formulaFor(row,original,action==="approve"?x.manual:""),true));
+  if(!x.row||blank(old[4])||action==="approve")requests.push(cell(MASTER_ID,row,5,formulaFor(row,original,x.manual||""),true));
   if(!txt(s.formulas[row-1]?.[1]))requests.push(cell(MASTER_ID,row,6,'=IFNA(VLOOKUP(D'+row+';$P:$Q;2;0);"")',true));
-  logs.push({values:[x.article,x.desc,x.brand,x.type,action==="approve"?x.manual:"",action==="approve"?"APPROVED":"PENDING",new Date().toISOString(),"Store Leader Admin",original,JSON.stringify(old.slice(0,6))].map(v=>mkCell(String(v??"")))});
+  logs.push({values:[x.article,x.desc,x.brand,x.type,x.manual||"",action==="approve"?"APPROVED":"PENDING",new Date().toISOString(),"Store Leader Admin",original,JSON.stringify(old.slice(0,6))].map(v=>mkCell(String(v??"")))});
  }
  requests.push({appendCells:{sheetId:auditId,rows:logs,fields:"userEnteredValue"}});
  // Recheck before writing; Sheets has no atomic compare-and-swap across serverless instances.

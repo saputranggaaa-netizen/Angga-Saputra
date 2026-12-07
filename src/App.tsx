@@ -5188,6 +5188,7 @@ return <div className="space-y-5">
         onClose={() => setUploadModalOpen(false)}
         isAdmin={currentSalesId===ADMIN_ID}
         isDark={isDark}
+        onMasterChanged={handleRefresh}
       />
     </div>
   );
