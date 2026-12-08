@@ -1,5 +1,5 @@
 // Temporary private migration test gate, not a replacement for staff identity/authorization.
-type Context = { request: Request; env: { DIGIPLUS_PREVIEW_PASSWORD?: string }; next: () => Promise<Response> };
+type Context = { request: Request; env: { DIGIPLUS_PREVIEW_PASSWORD?: string; DIGIPLUS_PREVIEW_PASSWORD_V2?: string }; next: () => Promise<Response> };
 const encoder = new TextEncoder();
 async function same(a:string,b:string):Promise<boolean>{
   const [x,y]=await Promise.all([crypto.subtle.digest("SHA-256",encoder.encode(a)),crypto.subtle.digest("SHA-256",encoder.encode(b))]);
@@ -13,15 +13,20 @@ function denied():Response{
 }
 export async function onRequest(context:Context):Promise<Response>{
   const {request,env}=context;
-  const secret=env.DIGIPLUS_PREVIEW_PASSWORD;
+  const usingV2=env.DIGIPLUS_PREVIEW_PASSWORD_V2!==undefined;
+  const secret=usingV2?env.DIGIPLUS_PREVIEW_PASSWORD_V2:env.DIGIPLUS_PREVIEW_PASSWORD;
+  const binding=usingV2?"V2":"original";
   if(typeof secret!=="string" || !/^[!-~]{24,128}$/.test(secret)){
     console.warn(typeof secret!=="string" || secret.length===0
-      ? "Digiplus preview gate: password binding missing or empty"
-      : "Digiplus preview gate: password format invalid");
+      ? `Digiplus preview gate: ${binding} password binding missing or empty`
+      : `Digiplus preview gate: ${binding} password format invalid`);
     return new Response("Private preview is not configured.",{status:503,headers:securityHeaders});
   }
   const authorization=request.headers.get("Authorization")||"";
-  if(!authorization.startsWith("Basic ")||authorization.length>1024)return denied();
+  if(!authorization.startsWith("Basic ")||authorization.length>1024){
+    console.info(`Digiplus preview gate: ${binding} password configured; authentication required`);
+    return denied();
+  }
   let value:string;
   try{value=atob(authorization.slice(6));}catch{return denied();}
   if(!await same(value,"admin:"+secret))return denied();
