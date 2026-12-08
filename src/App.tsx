@@ -531,7 +531,8 @@ export default function DigiplusOperationalEngine() {
       const now = Date.now();
       const elapsed = Math.min(60, Math.max(0, Math.round((now - lastTick) / 1000)));
       const active = document.visibilityState === "visible" && now - lastInteraction < 5 * 60 * 1000;
-      post("heartbeat", active ? elapsed : 0);
+      // Hidden tabs contribute no active duration and should not invoke the server.
+      if (document.visibilityState === "visible") post("heartbeat", active ? elapsed : 0);
       lastTick = now;
     };
     const events = ["pointerdown", "keydown", "scroll", "touchstart"];
