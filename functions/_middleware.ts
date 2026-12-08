@@ -14,7 +14,12 @@ function denied():Response{
 export async function onRequest(context:Context):Promise<Response>{
   const {request,env}=context;
   const secret=env.DIGIPLUS_PREVIEW_PASSWORD;
-  if(typeof secret!=="string"||! /^[!-~]{24,128}$/.test(secret))return new Response("Private preview is not configured.",{status:503,headers:securityHeaders});
+  if(typeof secret!=="string" || !/^[!-~]{24,128}$/.test(secret)){
+    console.warn(typeof secret!=="string" || secret.length===0
+      ? "Digiplus preview gate: password binding missing or empty"
+      : "Digiplus preview gate: password format invalid");
+    return new Response("Private preview is not configured.",{status:503,headers:securityHeaders});
+  }
   const authorization=request.headers.get("Authorization")||"";
   if(!authorization.startsWith("Basic ")||authorization.length>1024)return denied();
   let value:string;
