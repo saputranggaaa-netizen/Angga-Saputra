@@ -36,9 +36,8 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   const endpoint=params.endpoint;
   if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
-  // Explicit opt-in: existing endpoints use the real store's Sheets and other services.
-  // Protect the preview with Cloudflare Access before enabling.
-  if(env.DIGIPLUS_API_ENABLED!=="true")
+  // Use a separate flag because other branches share Pages Preview bindings.
+  if(env.DIGIPLUS_INTEGRATION_PREVIEW_ENABLED!=="true")
     return Response.json({error:"Cloudflare API belum dikonfigurasi. Hubungi admin."},{status:503,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const { method } = request;
