@@ -1,4 +1,5 @@
 // Cloudflare Pages compatibility bridge. Existing API handlers remain unchanged.
+import { readDashboardSheet } from "../_lib/dashboard-sheet";
 import { adaptHandler } from "../_lib/vercel-adapter";
 import h0 from "../../api/access-log";
 import h1 from "../../api/admin-session";
@@ -33,7 +34,7 @@ function rejected(status: number, error: string) {
 export async function onRequest(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || !Object.prototype.hasOwnProperty.call(handlers,endpoint))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   // Explicit opt-in: existing endpoints use the real store's Sheets and other services.
   // Protect the preview with Cloudflare Access before enabling.
@@ -68,6 +69,15 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
 
   const identity = resolveDashboardIdentity({ headers: { cookie: request.headers.get("Cookie") ?? "" } });
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
+  if (endpoint === "dashboard-session") {
+    if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
+    return Response.json({ identity }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (endpoint === "dashboard-sales") {
+    return identity.role === "Admin"
+      ? readDashboardSheet(request, env)
+      : rejected(403, "Akses Store Leader diperlukan.");
+  }
   if (identity.role === "Admin" || endpoint === "feedback") {
     return adaptHandler(request, handlers[endpoint]);
   }

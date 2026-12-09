@@ -13,6 +13,23 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 
+const ADMIN_ID = "22008089";
+type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
+
+async function loadDashboardTab(tab: "sales" | "financing" | "targets" | "previousYear", signal: AbortSignal) {
+  const response = await fetch("/api/dashboard-sales?tab=" + tab, { cache: "no-store", signal });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Data dashboard belum tersedia.");
+  if (!Array.isArray(result.rows)) throw new Error("Format data dashboard tidak valid.");
+  return (result.rows as unknown[][]).map(row => ({ c: row.map(v => ({ v })) }));
+}
+
+async function loadDashboardIdentity(signal?: AbortSignal): Promise<DashboardIdentity> {
+  const response = await fetch("/api/dashboard-session", { cache: "no-store", signal });
+  if (!response.ok) throw new Error("Sesi dashboard belum tersedia.");
+  return (await response.json()).identity;
+}
+
 const RETAIL_BRAND_ICONS: Record<string,string> = {APPLE:"apple",SAMSUNG:"samsung",XIAOMI:"xiaomi",OPPO:"oppo",HUAWEI:"huawei",INFINIX:"infinix",MOTOROLA:"motorola",ANDROID:"android",QOALA:"shield",TELKOMSEL:"telkomsel",XL:"xl",INDOSAT:"indosat"};
 function RetailBrandLogo({brand,size=22,light=false}:{brand:string,size?:number,light?:boolean}){
  if(androidIdentity(brand))return <AndroidBrandMark brand={brand} size={size} light={light}/>;
@@ -477,6 +494,8 @@ export default function DigiplusOperationalEngine() {
 
   // Authentication State
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const salesRequest = React.useRef<AbortController | null>(null);
+  const loginPending = React.useRef(false);
   const [salesIdInput, setSalesIdInput] = useState<string>("");
   const [passwordInput, setPasswordInput] = useState<string>("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -653,8 +672,9 @@ export default function DigiplusOperationalEngine() {
   const [lastYearRows,setLastYearRows]=useState<{date:string;brand:string;division:string;group:string;category:string;description:string;qty:number;amount:number}[]>([]);
   const [lastYearState,setLastYearState]=useState<"loading"|"ready"|"error">("loading");
   useEffect(()=>{
-    let cancelled=false;
-    const parseNum=(v:unknown)=>{const x=String(v??"").replace(/[^\d,.-]/g,"").replace(/\./g,"").replace(",",".");return Number(x)||0;};
+    if (!isLoggedIn || currentSalesId !== ADMIN_ID) return;
+    const controller = new AbortController();
+    const parseNum=(v:unknown)=>{if(typeof v==="number")return v;const x=String(v??"").replace(/[^\d,.-]/g,"").replace(/\./g,"").replace(",",".");return Number(x)||0;};
     const parseDate=(v:unknown)=>{
       const x=String(v??"");
       const match=x.match(/Date\((\d{4}),(\d{1,2}),(\d{1,2})/);
@@ -663,12 +683,11 @@ export default function DigiplusOperationalEngine() {
       if(d)return d[3]+"-"+d[2].padStart(2,"0")+"-"+d[1].padStart(2,"0");
       return /^\d{4}-\d{2}-\d{2}$/.test(x)?x:"";
     };
-    fetch("https://docs.google.com/spreadsheets/d/"+SPREADSHEET_ID+"/gviz/tq?tqx=out:json&gid=1473007559")
-      .then(async r=>{if(!r.ok)throw Error("HTTP "+r.status);const txt=await r.text();const json=JSON.parse(txt.slice(txt.indexOf("{"),txt.lastIndexOf("}")+1));if(!json.table?.rows)throw Error("No rows");return json.table.rows;})
-      .then(rows=>{if(cancelled)return;const mapped=rows.map((r:any)=>{const c=r.c||[];const get=(i:number)=>c[i]?.f??c[i]?.v??"";return {date:parseDate(get(10)),brand:String(get(6)).toUpperCase(),division:String(get(7)).toUpperCase(),group:String(get(8)).toUpperCase(),category:String(get(9)).toUpperCase(),description:String(get(11)),qty:parseNum(get(12)),amount:parseNum(get(14))};}).filter((r:any)=>r.date.startsWith("2025-"));setLastYearRows(mapped);setLastYearState("ready");})
-      .catch(()=>{if(!cancelled)setLastYearState("error")});
-    return()=>{cancelled=true};
-  },[]);
+    loadDashboardTab("previousYear", controller.signal)
+      .then(rows=>{if(controller.signal.aborted)return;const mapped=rows.map((r:any)=>{const c=r.c||[];const get=(i:number)=>c[i]?.f??c[i]?.v??"";return {date:parseDate(get(10)),brand:String(get(6)).toUpperCase(),division:String(get(7)).toUpperCase(),group:String(get(8)).toUpperCase(),category:String(get(9)).toUpperCase(),description:String(get(11)),qty:parseNum(get(12)),amount:parseNum(get(14))};}).filter((r:any)=>r.date.startsWith("2025-"));setLastYearRows(mapped);setLastYearState("ready");})
+      .catch(()=>{if(!controller.signal.aborted)setLastYearState("error")});
+    return()=>controller.abort();
+  },[isLoggedIn, currentSalesId]);
 
   const [showAllQoalaDevices, setShowAllQoalaDevices] = useState(false);
   const [expandedIncentiveStaff, setExpandedIncentiveStaff] = useState<string | null>(null);
@@ -712,8 +731,6 @@ export default function DigiplusOperationalEngine() {
   const [pptxComparison, setPptxComparison] = useState<"previous"|"none">("previous");
   const [pptxIncludeAnalysis, setPptxIncludeAnalysis] = useState(true);
 
-  const SPREADSHEET_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
-  const ADMIN_ID = "22008089";
 
   const parseNormalizedDate = (rawDateStr: string, rawMonthStr: string) => {
     const raw=String(rawDateStr||"").trim();
@@ -744,35 +761,19 @@ export default function DigiplusOperationalEngine() {
   };
 
   const fetchLiveGoogleSheets = async () => {
+    if (!isLoggedIn || currentSalesId !== ADMIN_ID) return;
+    salesRequest.current?.abort();
+    const controller = new AbortController();
+    salesRequest.current = controller;
     setIsLoading(true);
     setDataLoadError("");
     try {
-      const dbUrl = 'https://docs.google.com/spreadsheets/d/' + SPREADSHEET_ID + '/gviz/tq?tqx=out:json&gid=602901290';
-      const bnplUrl = 'https://docs.google.com/spreadsheets/d/' + SPREADSHEET_ID + '/gviz/tq?tqx=out:json&gid=2697970';
-      const targetUrl = 'https://docs.google.com/spreadsheets/d/' + SPREADSHEET_ID + '/gviz/tq?tqx=out:json&gid=685849310';
-
-
-      const [resDb, resBnpl, resTarget] = await Promise.all([
-        fetch(dbUrl),
-        fetch(bnplUrl),
-        fetch(targetUrl)
+      const [salesRows, financingRows, rows] = await Promise.all([
+        loadDashboardTab("sales", controller.signal),
+        loadDashboardTab("financing", controller.signal),
+        loadDashboardTab("targets", controller.signal),
       ]);
-
-      const textDb = await resDb.text();
-      const textBnpl = await resBnpl.text();
-      const textTarget = await resTarget.text();
-      if(!resDb.ok || !resBnpl.ok || !resTarget.ok)throw new Error("Google Sheets HTTP: DATABASE "+resDb.status+", BNPL "+resBnpl.status+", TARGET "+resTarget.status);
-      const parseGviz=(value:string,label:string)=>{
-        const start=value.indexOf("{"),end=value.lastIndexOf("}");
-        if(start<0||end<start)throw new Error(label+" tidak mengembalikan JSON. Periksa akses publik spreadsheet dan koneksi internet.");
-        const result=JSON.parse(value.slice(start,end+1));
-        if(result.status==="error")throw new Error(label+": "+(result.errors||[]).map((e:any)=>e.detailed_message||e.message).join("; "));
-        if(!result.table?.rows)throw new Error(label+" tidak memiliki baris data.");
-        return result;
-      };
-
-
-      const jsonDb = parseGviz(textDb,"DATABASE");
+      if (controller.signal.aborted) return;
       const parsedTrx: RawTransaction[] = [];
       // DATABASE R:V are recorded incentive amounts, not rates.
       const parseIncentive = (cell: any): number => {
@@ -784,7 +785,7 @@ export default function DigiplusOperationalEngine() {
         const value = Number(cleaned);
         return Number.isFinite(value) && value > 0 ? value : 0;
       };
-      (jsonDb.table.rows || []).forEach((r: any) => {
+      salesRows.forEach((r: any) => {
         const c = r.c;
         if (!c) return;
 
@@ -845,9 +846,8 @@ export default function DigiplusOperationalEngine() {
         }
       });
 
-      const jsonBnpl = parseGviz(textBnpl,"BNPL DATABASE");
       const parsedBnpl: BnplRecord[] = [];
-      (jsonBnpl.table.rows || []).forEach((r: any) => {
+      financingRows.forEach((r: any) => {
         const c = r.c;
         if (!c) return;
 
@@ -866,8 +866,6 @@ export default function DigiplusOperationalEngine() {
       });
 
       // Single source of truth: Pembagian target, header-driven columns B:W.
-      const jsonTarget = parseGviz(textTarget,"Pembagian target");
-      const rows = jsonTarget.table?.rows || [];
       const norm = (name:string) => name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
       const parseMoney = (cell:any):number => {
         const raw=cell?.v ?? cell?.f ?? 0;
@@ -959,52 +957,40 @@ export default function DigiplusOperationalEngine() {
       setBnplRecords(parsedBnpl);
 
     } catch (err) {
-      console.error("Gagal live fetch:", err);
-      setDataLoadError(err instanceof Error ? err.message : "Gagal membaca Google Sheets");
+      if (!controller.signal.aborted) {
+        setDataLoadError(err instanceof Error ? err.message : "Gagal membaca data dashboard.");
+      }
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
+  };
+
+  const applyIdentity = (identity: DashboardIdentity) => {
+    setCurrentSalesId(identity.id);
+    setCurrentSalesName(identity.name);
+    setIsLoggedIn(true);
   };
 
   useEffect(() => {
     setIsMounted(true);
-    fetchLiveGoogleSheets();
-
-    if (typeof window !== "undefined") {
-      const savedUser = localStorage.getItem("digi_ops_user");
-      const savedName = localStorage.getItem("digi_ops_name");
-      const savedTheme = localStorage.getItem("digi_ops_theme") as ThemeMode;
-
-      if (savedTheme) {
-        applyTheme(savedTheme);
-      } else {
-        applyTheme("dark");
-      }
-      if (savedUser) {
-        setIsLoggedIn(true);
-        setCurrentSalesId(savedUser);
-        setCurrentSalesName(savedName && !/\d{5,}|Store Leader Admin/.test(savedName) ? savedName : "Staff");
-      }
-    }
+    applyTheme(localStorage.getItem("digi_ops_theme") === "light" ? "light" : "dark");
+    const controller = new AbortController();
+    void loadDashboardIdentity(controller.signal).then(identity => {
+      if (!controller.signal.aborted && !loginPending.current) applyIdentity(identity);
+    }).catch(() => {});
+    return () => controller.abort();
   }, []);
 
-  useEffect(() => { fetchLiveGoogleSheets(); }, [selectedMonth]);
-
   useEffect(() => {
-    if (!currentSalesId) return;
-    const match = transactions.find(t => String(t.salesId).trim() === currentSalesId && t.salesName?.trim());
-    let active=true;
-    const known=match?.salesName?.trim();
-    const applyName=(name:string)=>{if(!active)return;setCurrentSalesName(name);localStorage.setItem("digi_ops_name",name)};
-    if(known || currentSalesId===ADMIN_ID)applyName(known||"Store Leader");
-    else {
-      void lookupStaffName(currentSalesId).then(name=>{
-        const cached=localStorage.getItem("digi_ops_user")===currentSalesId?localStorage.getItem("digi_ops_name"):"";
-        applyName(name||cached||"Staff");
-      });
+    if (!isLoggedIn) return;
+    if (currentSalesId !== ADMIN_ID) {
+      setIsLoading(false);
+      setDataLoadError("Laporan QF01 masih dalam uji Store Leader.");
+      return;
     }
-    return ()=>{active=false};
-  }, [currentSalesId, transactions]);
+    void fetchLiveGoogleSheets();
+    return () => salesRequest.current?.abort();
+  }, [selectedMonth, isLoggedIn, currentSalesId]);
 
   const applyTheme = (mode: ThemeMode) => {
     setTheme(mode);
@@ -1027,50 +1013,53 @@ export default function DigiplusOperationalEngine() {
     fetchLiveGoogleSheets();
   };
 
-  const lookupStaffName = async (id:string):Promise<string> => {
-    try {
-      const response=await fetch("/api/access-log",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"staff-profile",salesId:id})});
-      if(!response.ok)return "";
-      const result=await response.json();
-      return typeof result.name==="string"?result.name.trim():"";
-    } catch {return "";}
-  };
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (salesIdInput.trim() !== ADMIN_ID && passwordInput !== "Welcome@123") {
-      setLoginErr("Kata sandi tidak sesuai.");
-      return;
-    }
-    const cleanId = salesIdInput.trim();
-    if (!cleanId) {
+    if (loginPending.current) return;
+    const salesId = salesIdInput.trim();
+    if (!salesId) {
       setLoginErr("Harap masukkan Sales ID Anda!");
       return;
     }
-
-    if(cleanId===ADMIN_ID){try{const r=await fetch("/api/admin-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:passwordInput})});const contentType=r.headers.get("content-type")||"";const d=contentType.includes("application/json")?await r.json():null;if(!r.ok||!d?.admin){setLoginErr(d?.error||(r.status===404?"API login admin belum tersedia pada deployment ini":`Autentikasi admin gagal (HTTP ${r.status}). Periksa konfigurasi Vercel.`));return}}catch{setLoginErr("Tidak dapat menghubungi API login admin. Periksa koneksi atau konfigurasi deployment.");return}}
-    const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
-    const detectedName = cleanId === ADMIN_ID ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || await lookupStaffName(cleanId) || "Staff");
-
-    localStorage.setItem("digi_ops_user", cleanId);
-    localStorage.setItem("digi_ops_name", detectedName);
-    setCurrentSalesId(cleanId);
-    setCurrentSalesName(detectedName);
-    setIsLoggedIn(true);
-    setShowWelcome(true);
+    loginPending.current = true;
     setLoginErr("");
-    void recordAccess(cleanId, detectedName);
+    try {
+      const admin = salesId === ADMIN_ID;
+      const response = await fetch(admin ? "/api/admin-session" : "/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(admin ? { password: passwordInput } : { action: "login", salesId, password: passwordInput }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Autentikasi gagal.");
+      const identity = await loadDashboardIdentity();
+      if (identity.id !== salesId) throw new Error("Akun sesi berbeda. Keluar dan masuk kembali.");
+      applyIdentity(identity);
+      setShowWelcome(true);
+      setPasswordInput("");
+      if (identity.role === "Admin") void recordAccess(identity.id, identity.name);
+    } catch (error) {
+      setLoginErr(error instanceof Error ? error.message : "Autentikasi belum tersedia.");
+    } finally {
+      loginPending.current = false;
+    }
   };
 
-  const handleLogout = () => {
-    void fetch("/api/admin-session",{method:"DELETE"}).catch(()=>{});
-    void fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})}).catch(()=>{});
-    localStorage.removeItem("digi_ops_user");
-    localStorage.removeItem("digi_ops_name");
-    setIsLoggedIn(false);
-    setShowWelcome(false);
-    setCurrentSalesId("");
-    setCurrentSalesName("");
+  const handleLogout = async () => {
+    if (loginPending.current) return;
+    loginPending.current = true;
+    try {
+      const [admin, staff] = await Promise.all([
+        fetch("/api/admin-session", { method: "DELETE" }),
+        fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }),
+      ]);
+      if (!admin.ok || !staff.ok) throw new Error("Keluar belum berhasil. Coba lagi.");
+      salesRequest.current?.abort();
+      window.location.reload();
+    } catch (error) {
+      setDataLoadError(error instanceof Error ? error.message : "Keluar belum berhasil.");
+      loginPending.current = false;
+    }
   };
 
   const availableMonths = useMemo(() => {
