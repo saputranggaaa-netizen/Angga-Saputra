@@ -74,9 +74,7 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     return Response.json({ identity }, { headers: { "Cache-Control": "no-store" } });
   }
   if (endpoint === "dashboard-sales") {
-    return identity.role === "Admin"
-      ? readDashboardSheet(request, env)
-      : rejected(403, "Akses Store Leader diperlukan.");
+    return readDashboardSheet(request, env, identity);
   }
   if (identity.role === "Admin" || endpoint === "feedback") {
     return adaptHandler(request, handlers[endpoint]);

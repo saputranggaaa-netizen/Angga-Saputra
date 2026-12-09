@@ -9,8 +9,10 @@ const defaultTabs = {
   previousYear: { sheetId: 1473007559, endColumnIndex: 15 },
 };
 type Tab = keyof typeof defaultTabs;
+type DashboardReader = { id: string; role: "Admin" | "Staff" | "PIC" };
+const reportColumns = new Set([0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 14, 15, 17, 18, 19, 20, 21]);
 
-export async function readDashboardSheet(request: Request, env: Record<string, unknown>): Promise<Response> {
+export async function readDashboardSheet(request: Request, env: Record<string, unknown>, reader: DashboardReader): Promise<Response> {
   const headers = { "Cache-Control": "private, no-store" };
   const error = (message: string, status: number) => Response.json({ error: message }, { status, headers });
   if (request.method !== "GET") return error("Metode tidak diizinkan.", 405);
@@ -19,6 +21,10 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
   const name = query.get("tab");
   if (!name || query.size !== 1 || !Object.hasOwn(defaultTabs, name)) {
     return error("Tab dashboard tidak diizinkan.", 400);
+  }
+
+  if (reader.role !== "Admin" && name !== "sales") {
+    return error("Laporan ini memerlukan akses Store Leader.", 403);
   }
 
   const sheetId = env.DIGIPLUS_DASHBOARD_SHEET_ID;
@@ -68,7 +74,13 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     const result = await google.json() as { valueRanges?: { valueRange?: { values?: unknown[][] } }[] };
     const range = result.valueRanges?.[0]?.valueRange;
     if (!range) return error("Tab dashboard tidak tersedia.", 502);
-    return Response.json({ rows: range.values ?? [] }, { headers });
+    const rows = range.values ?? [];
+    if (reader.role === "Admin") return Response.json({ rows }, { headers });
+
+    // The signed staff ID is authoritative. Never infer ownership from names.
+    const ownedRows = rows.filter(row => Array.isArray(row) && String(row[1] ?? "").trim() === reader.id)
+      .map(row => row.map((cell, index) => reportColumns.has(index) ? cell : null));
+    return Response.json({ rows: ownedRows }, { headers });
   } catch {
     return error("Sumber data dashboard tidak tersedia.", 502);
   }

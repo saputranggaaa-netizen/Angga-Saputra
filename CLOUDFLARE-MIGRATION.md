@@ -22,6 +22,6 @@ The root middleware and catch-all routes protect the new deployment with HTTP Ba
 
 ## Private dashboard read path
 
-The migration frontend restores identity from `/api/dashboard-session` and uses the existing per-person staff credential verifier. The server scopes `/api/dashboard-sales` to Store Leader sessions and restricts reads to the four configured dashboard tabs. Staff reports remain gated until row-level policy is ready.
+The migration frontend restores identity from `/api/dashboard-session` and uses the existing per-person staff credential verifier. The server allows Store Leader sessions to read the four configured dashboard tabs. Staff and PIC sessions receive only sales rows matching their signed staff ID. Financing, targets and prior-year data remain Store Leader only.
 
 For a protected test environment, set `DIGIPLUS_DASHBOARD_SHEET_ID` to a separate private test spreadsheet and store `DIGIPLUS_DASHBOARD_READER_JSON` as an encrypted runtime Secret. This Google service account needs Viewer access to the test spreadsheet only. Where the test tab grid IDs differ, set `DIGIPLUS_DASHBOARD_TAB_IDS` to a JSON object with numeric IDs for `sales`, `financing`, `targets` and `previousYear`. The reader requests the read-only Google Sheets OAuth scope. Leave live API flags and the Production placeholder unchanged during verification.

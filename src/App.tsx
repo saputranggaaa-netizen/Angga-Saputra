@@ -761,7 +761,8 @@ export default function DigiplusOperationalEngine() {
   };
 
   const fetchLiveGoogleSheets = async () => {
-    if (!isLoggedIn || currentSalesId !== ADMIN_ID) return;
+    if (!isLoggedIn) return;
+    const isStoreLeader = currentSalesId === ADMIN_ID;
     salesRequest.current?.abort();
     const controller = new AbortController();
     salesRequest.current = controller;
@@ -770,8 +771,8 @@ export default function DigiplusOperationalEngine() {
     try {
       const [salesRows, financingRows, rows] = await Promise.all([
         loadDashboardTab("sales", controller.signal),
-        loadDashboardTab("financing", controller.signal),
-        loadDashboardTab("targets", controller.signal),
+        isStoreLeader ? loadDashboardTab("financing", controller.signal) : [],
+        isStoreLeader ? loadDashboardTab("targets", controller.signal) : [],
       ]);
       if (controller.signal.aborted) return;
       const parsedTrx: RawTransaction[] = [];
@@ -952,7 +953,7 @@ export default function DigiplusOperationalEngine() {
         };
       });
       setStaffDailyTargets(dailyTargets);
-      if(parsedTrx.length===0)throw new Error("DATABASE tidak menghasilkan transaksi valid. Periksa format tanggal, invoice, nominal dan kolom staff.");
+      if(isStoreLeader && parsedTrx.length===0)throw new Error("DATABASE tidak menghasilkan transaksi valid. Periksa format tanggal, invoice, nominal dan kolom staff.");
       setTransactions(parsedTrx);
       setBnplRecords(parsedBnpl);
 
@@ -983,11 +984,6 @@ export default function DigiplusOperationalEngine() {
 
   useEffect(() => {
     if (!isLoggedIn) return;
-    if (currentSalesId !== ADMIN_ID) {
-      setIsLoading(false);
-      setDataLoadError("Laporan QF01 masih dalam uji Store Leader.");
-      return;
-    }
     void fetchLiveGoogleSheets();
     return () => salesRequest.current?.abort();
   }, [selectedMonth, isLoggedIn, currentSalesId]);
