@@ -36,10 +36,18 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   const endpoint=params.endpoint;
   if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
-  // Use a separate flag because other branches share Pages Preview bindings.
-  if(env.DIGIPLUS_INTEGRATION_PREVIEW_ENABLED!=="true")
-    return Response.json({error:"Cloudflare API belum dikonfigurasi. Hubungi admin."},{status:503,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
+  // This isolated branch can serve only the fingerprinted synthetic workbook.
+  // The outer Basic Auth middleware and per-user session checks still apply.
+  const sheet = env.DIGIPLUS_DASHBOARD_SHEET_ID;
+  if (!url.hostname.endsWith(".digiplusgrandindonesia.pages.dev") || typeof sheet !== "string") {
+    return rejected(503, "Sumber data uji belum terpasang pada deployment Preview.");
+  }
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sheet));
+  const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (fingerprint !== "f7ec279fe2277887233be2db8c5160cf38062a766cee41f3ddbeb484271aef08") {
+    return rejected(503, "Sumber data deployment tidak cocok dengan spreadsheet uji.");
+  }
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {
