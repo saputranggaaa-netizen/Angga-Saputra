@@ -47,7 +47,7 @@ const picIds=()=>String(process.env.FEEDBACK_PIC_IDS||"").split(/[\s,;]+/).filte
 function staffRecord(id:string){const c=lookup(config(),id);const n=lookup(directory(),id);return c&&typeof c.hash==="string"&&typeof c.salt==="string"&&typeof n==="string"&&n.trim()?{hash:c.hash,salt:c.salt,name:clean(n)}:null}
 function role(id:string){return picIds().includes(id)?"PIC":"Staff"}
 function signed(id:string){const k=secret();if(k.length<20)throw Error("Sesi feedback belum dikonfigurasi");const payload=b64({kind:"feedback-v1",id,exp:Date.now()+8*3600000});return payload+"."+createHmac("sha256",k).update(payload).digest("base64url")}
-function identity(req:any){
+export function resolveDashboardIdentity(req:any){
  if(validSession(req))return {id:ADMIN_ID,name:clean(lookup(directory(),ADMIN_ID))||"Store Leader",role:"Admin"};
  const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith(COOKIE+"="))?.slice(COOKIE.length+1)||"";
  const [p,s,...extra]=raw.split(".");if(!p||!s||extra.length||secret().length<20)return null;
@@ -101,7 +101,7 @@ export default async function handler(req:any,res:any){
    res.setHeader("Set-Cookie",cookie(signed(id),8*3600));
    return res.status(200).json({ok:true,identity:publicIdentity({id,name:c.name,role:role(id)})});
   }
-  const u=identity(req);
+  const u=resolveDashboardIdentity(req);
   if(req.method==="GET"){
    const rows=await rawRows();
    const list=rows.slice(1).filter((r:any[])=>r[0]&&r[6]!=="Deleted").sort((a:any[],b:any[])=>String(b[5]).localeCompare(String(a[5])));

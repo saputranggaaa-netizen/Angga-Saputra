@@ -3,7 +3,7 @@ import { adaptHandler } from "../_lib/vercel-adapter";
 import h0 from "../../api/access-log";
 import h1 from "../../api/admin-session";
 import h2 from "../../api/customer-engagement";
-import h3 from "../../api/feedback";
+import h3, { resolveDashboardIdentity } from "../../api/feedback";
 import h4 from "../../api/nirwana";
 import h5 from "../../api/price-catalog-sheet";
 import h6 from "../../api/price-catalog-upload";
@@ -26,6 +26,10 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "samsung-promos": h10,
   "store-traffic": h11,
 };
+function rejected(status: number, error: string) {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function onRequest(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
@@ -35,5 +39,39 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   // Protect the preview with Cloudflare Access before enabling.
   if(env.DIGIPLUS_API_ENABLED!=="true")
     return Response.json({error:"Cloudflare API belum dikonfigurasi. Hubungi admin."},{status:503,headers:{"Cache-Control":"no-store"}});
-  return adaptHandler(request,handlers[endpoint]);
+  const url = new URL(request.url);
+  const { method } = request;
+  const read = method === "GET" || method === "HEAD";
+  if (!read && request.headers.get("Origin") !== url.origin) {
+    return rejected(403, "Asal permintaan tidak diizinkan.");
+  }
+
+  // Only the plain session endpoint may run without a session. Its
+  // query-driven operations access data and must pass the checks below.
+  if (endpoint === "admin-session" && !url.search) {
+    return adaptHandler(request, h1);
+  }
+
+  // Feedback verifies personal staff credentials without contacting Sheets.
+  if (endpoint === "feedback" && method === "POST" && !url.search) {
+    let action: unknown;
+    try {
+      const body = await request.clone().json() as { action?: unknown } | null;
+      action = body?.action;
+    } catch {
+      return rejected(400, "JSON tidak valid.");
+    }
+    if (action === "login" || action === "logout") {
+      return adaptHandler(request, h3);
+    }
+  }
+
+  const identity = resolveDashboardIdentity({ headers: { cookie: request.headers.get("Cookie") ?? "" } });
+  if (!identity) return rejected(401, "Sesi staff diperlukan.");
+  if (identity.role === "Admin" || endpoint === "feedback") {
+    return adaptHandler(request, handlers[endpoint]);
+  }
+
+  // These legacy handlers have not been scoped to individual staff yet.
+  return rejected(403, "Akses Store Leader diperlukan.");
 }
