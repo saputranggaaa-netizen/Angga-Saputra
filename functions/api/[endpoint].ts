@@ -76,10 +76,6 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   if (endpoint === "dashboard-sales") {
     return readDashboardSheet(request, env, identity);
   }
-  if (identity.role === "Admin" || endpoint === "feedback") {
-    return adaptHandler(request, handlers[endpoint]);
-  }
-
-  // These legacy handlers have not been scoped to individual staff yet.
-  return rejected(403, "Akses Store Leader diperlukan.");
+  // This branch is for isolated Cloudflare testing. Legacy endpoints may use live stores.
+  return rejected(403, "Fitur ini belum tersedia di lingkungan uji.");
 }
