@@ -508,6 +508,7 @@ export default function DigiplusOperationalEngine() {
   const [loginErr, setLoginErr] = useState<string>("");
   const [currentSalesId, setCurrentSalesId] = useState<string>("");
   const [currentSalesName, setCurrentSalesName] = useState<string>("");
+  const [currentSalesRole, setCurrentSalesRole] = useState<DashboardIdentity["role"]>("Staff");
   const [accessRows, setAccessRows] = useState<string[][]>([]);
   const [activityRows, setActivityRows] = useState<string[][]>([]);
   const [accessPassword, setAccessPassword] = useState("");
@@ -774,7 +775,7 @@ export default function DigiplusOperationalEngine() {
 
   const fetchLiveGoogleSheets = async () => {
     if (!isLoggedIn) return;
-    const isStoreLeader = currentSalesId === ADMIN_ID;
+    const isStoreLeader = currentSalesRole === "Admin";
     salesRequest.current?.abort();
     const controller = new AbortController();
     salesRequest.current = controller;
@@ -784,7 +785,7 @@ export default function DigiplusOperationalEngine() {
       const [salesRows, financingRows, rows] = await Promise.all([
         loadDashboardTab("sales", controller.signal),
         isStoreLeader ? loadDashboardTab("financing", controller.signal) : [],
-        isStoreLeader ? loadDashboardTab("targets", controller.signal) : [],
+        isStoreLeader || currentSalesId.startsWith("990000") ? loadDashboardTab("targets", controller.signal) : [],
       ]);
       if (controller.signal.aborted) return;
       const parsedTrx: RawTransaction[] = [];
@@ -981,6 +982,7 @@ export default function DigiplusOperationalEngine() {
   const applyIdentity = (identity: DashboardIdentity) => {
     setCurrentSalesId(identity.id);
     setCurrentSalesName(identity.name);
+    setCurrentSalesRole(identity.role);
     setIsLoggedIn(true);
   };
 
@@ -2679,7 +2681,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesId === ADMIN_ID ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
@@ -2903,7 +2905,7 @@ Indosat IM3 : ${isatText}`;
             <div className="overflow-hidden">
               <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-bold uppercase tracking-wider truncate">Masuk sebagai</span>
               <span className="text-xs font-black block truncate text-slate-950 dark:text-white">{currentSalesName}</span>
-              <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400">{currentSalesId === ADMIN_ID ? "Store Leader · Admin" : "Staff"}</span>
+              <span className="text-[10px] font-mono font-bold text-sky-600 dark:text-sky-400">{currentSalesRole === "Admin" ? "Store Leader · Admin" : currentSalesRole}</span>
             </div>
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0 ml-2"></span>
           </div>
@@ -2918,7 +2920,7 @@ Indosat IM3 : ${isatText}`;
                   {navGroupItems(group).map(item => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
-                    return <button key={item.id} type="button" title={item.label} aria-current={active ? "page" : undefined} onClick={() => {if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);}} className={navItemClass(active,false)}>
+                    return <button key={item.id} type="button" title={item.label} aria-current={active ? "page" : undefined} onClick={() => {if(item.id==="upload-sales-raw"){if(currentSalesRole==="Admin")setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);}} className={navItemClass(active,false)}>
                       <Icon size={19} strokeWidth={1.8} className="shrink-0"/><span className={desktopCollapsed?"hidden":"truncate flex-1"}>{item.label}</span>
                       {active && <span className="h-4 w-[3px] rounded-full bg-sky-600 dark:bg-sky-400"/>}
                     </button>;
@@ -2990,7 +2992,7 @@ Indosat IM3 : ${isatText}`;
               {(!collapsedNavGroups.includes(group)||!!mobileMenuSearch.trim()) && <div className="space-y-1">
                 {navGroupItems(group).filter(item=>item.label.toLowerCase().includes(mobileMenuSearch.trim().toLowerCase())).map(item=>{
                   const Icon=item.icon;const active=activeTab===item.id;
-                  return <button key={item.id} type="button" aria-current={active?"page":undefined} onClick={()=>{if(item.id==="upload-sales-raw"){if(currentSalesId===ADMIN_ID)setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);setMobileDrawerOpen(false)}} className={`w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors duration-200 active:scale-[0.99] ${active?"bg-[#d3dfef] text-[#263c5a] dark:bg-[#344c6d] dark:text-white shadow-sm font-bold":"text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 font-medium"}`}>
+                  return <button key={item.id} type="button" aria-current={active?"page":undefined} onClick={()=>{if(item.id==="upload-sales-raw"){if(currentSalesRole==="Admin")setUploadModalOpen(true);}else setActiveTab(item.id as MenuTab);setMobileDrawerOpen(false)}} className={`w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors duration-200 active:scale-[0.99] ${active?"bg-[#d3dfef] text-[#263c5a] dark:bg-[#344c6d] dark:text-white shadow-sm font-bold":"text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 font-medium"}`}>
                     <span className={`shrink-0 rounded-lg p-2 border border-white/60 dark:border-white/10 ${active?"bg-[#344e71] text-white dark:bg-[#5b7597]":"bg-[#e5ebf3] text-[#536b8c] dark:bg-[#2a3648] dark:text-[#a8bfd9]"}`}><Icon size={18} strokeWidth={1.8}/></span><span className="flex-1 min-w-0 break-words">{item.label}</span>{active&&<ChevronDown size={15} className="-rotate-90 shrink-0"/>}
                   </button>
                 })}
@@ -2999,7 +3001,7 @@ Indosat IM3 : ${isatText}`;
           ))}
         </nav>
         <div className="shrink-0 mx-3 mb-3 p-2.5 rounded-2xl border border-white/80 dark:border-white/15 bg-white/60 dark:bg-white/10 shadow-lg space-y-2">
-          {currentSalesId===ADMIN_ID&&<button type="button" onClick={()=>{setMobileDrawerOpen(false);setUploadModalOpen(true)}} className="w-full min-h-[44px] rounded-xl border border-sky-300/80 dark:border-sky-500/40 bg-white/85 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 shadow-sm flex items-center justify-center gap-2 text-sm font-semibold"><Receipt size={18}/> Upload Sales RAW</button>}
+          {currentSalesRole==="Admin"&&<button type="button" onClick={()=>{setMobileDrawerOpen(false);setUploadModalOpen(true)}} className="w-full min-h-[44px] rounded-xl border border-sky-300/80 dark:border-sky-500/40 bg-white/85 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 shadow-sm flex items-center justify-center gap-2 text-sm font-semibold"><Receipt size={18}/> Upload Sales RAW</button>}
           <button type="button" onClick={()=>{setMobileDrawerOpen(false);setPptxConfigOpen(true)}} disabled={isExportingPptx} className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#647c9d] to-[#263c5a] text-white shadow-md flex items-center justify-center gap-2 text-sm font-semibold disabled:opacity-60"><Presentation size={17}/>{isExportingPptx?"Membuat Slide...":"Export PPTX"}</button>
           <div className="flex gap-2">
             <button type="button" onClick={toggleTheme} className="flex-1 min-h-[42px] rounded-xl bg-white/60 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center justify-center gap-2">{isDark?<Sun size={16}/>:<Moon size={16}/>} {isDark?"Light":"Dark"}</button>
@@ -3216,7 +3218,7 @@ Indosat IM3 : ${isatText}`;
           ) : (
             <>
               {/* TAB 1: OVERVIEW STORE */}
-              {activeTab === "access-log" && currentSalesId === ADMIN_ID && (
+              {activeTab === "access-log" && currentSalesRole === "Admin" && (
                 <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
                   <h2 className="font-black text-lg text-slate-950 dark:text-white">🔐 Access Log — Riwayat Login</h2>
                   <p className="text-sm text-slate-700 dark:text-slate-300">Khusus admin. Masukkan password Access Log yang berbeda dari password login sales.</p>
@@ -3259,10 +3261,10 @@ Indosat IM3 : ${isatText}`;
                 </div>
               )}
               {activeTab === "nirwana" && <NirwanaTracking staff={staffList} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
-              {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesId===ADMIN_ID} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
-              {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesId===ADMIN_ID} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
+              {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesRole==="Admin"} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
+              {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesRole==="Admin"} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
               {activeTab === "stock-intelligence" && <StockIntelligence isDark={isDark} transactions={transactions}/>}
-              {activeTab === "cheatsheet-promo" && <CheatsheetPromo isDark={isDark} isAdmin={currentSalesId===ADMIN_ID}/>}
+              {activeTab === "cheatsheet-promo" && <CheatsheetPromo isDark={isDark} isAdmin={currentSalesRole==="Admin"||currentSalesRole==="PIC"}/>} 
               {activeTab === "accessories-scanner" && <AccessoriesScanner isDark={isDark}/>}
               {activeTab === "whiteboard" && (
                 <div className={`space-y-4 dg-scroll-reveal rounded-3xl border p-4 shadow-xl lg:hidden ${cardBg}`}>
@@ -4122,7 +4124,7 @@ return <div className="space-y-5">
 <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">{[["Unique Invoice",grand],...cats.map((c,i)=>[c,sums[i]])].map(([label,value])=><div key={label} className={`rounded-2xl border p-4 ${cardBg}`}><p className="opacity-70 text-sm">{label}</p><p className="text-3xl font-bold mt-2">{value}</p></div>)}</div>
 <form onSubmit={save} className={`dg-scroll-reveal rounded-3xl border p-5 space-y-4 ${cardBg}`}><h3 className="text-xl font-bold">Manual Input</h3><div className="grid md:grid-cols-2 gap-3"><label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Activity Date<input type="date" required value={engDate} onChange={e=>setEngDate(e.target.value)} className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900 shadow-sm outline-none transition-colors focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:[color-scheme:dark] dark:focus:border-sky-400"/></label><label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Staff<select required value={engStaff} onChange={e=>setEngStaff(e.target.value)} className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900 shadow-sm outline-none transition-colors focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:[color-scheme:dark] dark:focus:border-sky-400"><option value="">Pilih staff</option>{[...people.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=><option key={id} value={id}>{name} · {id}</option>)}</select></label><label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Category<select value={engCategory} onChange={e=>setEngCategory(e.target.value)} className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900 shadow-sm outline-none transition-colors focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:[color-scheme:dark] dark:focus:border-sky-400">{cats.map(c=><option key={c}>{c}</option>)}</select></label><label className="block text-sm font-medium text-slate-700 dark:text-slate-200">Qty<input type="number" min="1" max="10000" required value={engQty} onChange={e=>setEngQty(e.target.value)} className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-slate-900 shadow-sm outline-none transition-colors focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:[color-scheme:dark] dark:focus:border-sky-400"/></label></div><button disabled={engBusy||!currentSalesId} type="submit" className="bg-blue-600 text-white px-5 py-3 rounded-xl disabled:opacity-50">{engBusy?"Menyimpan...":"Simpan Aktivitas"}</button>{engError&&<p role="alert" className="text-rose-500 text-sm">{engError}</p>}</form>
 <div className={`dg-scroll-reveal rounded-3xl border p-5 overflow-x-auto ${cardBg}`}><h3 className="text-xl font-bold mb-3">Staff Performance · COUNTUNIQUE Invoice</h3><table className="w-full text-sm"><thead><tr><th className="p-2 text-left">Staff</th><th className="p-2">Invoice</th>{cats.map(c=><th className="p-2" key={c}>{c}</th>)}</tr></thead><tbody>{staff.map(r=><tr key={r.id} className="border-t border-gray-500/20"><td className="p-2">{r.name}</td><td className="p-2 text-center">{r.invoice}</td>{r.values.map((v,i)=><td className="p-2 text-center" key={i}>{v}</td>)}</tr>)}<tr className="font-bold border-t"><td className="p-2">GRAND TOTAL</td><td className="p-2 text-center">{grand}</td>{sums.map((v,i)=><td className="p-2 text-center" key={i}>{v}</td>)}</tr></tbody></table><p className="opacity-60 text-xs mt-3">Grand total invoice dihitung unik untuk seluruh store.</p></div>
-<div className={`dg-scroll-reveal rounded-3xl border p-5 overflow-x-auto ${cardBg}`}><h3 className="text-xl font-bold mb-3">Riwayat Input</h3>{currentSalesId===ADMIN_ID&&<input type="password" placeholder="Admin password untuk hapus" value={engPassword} onChange={e=>setEngPassword(e.target.value)} className="p-2 rounded-xl text-gray-900 mb-3"/>}<table className="w-full text-sm"><thead><tr><th>Date</th><th>Staff</th><th>Category</th><th>Qty</th>{currentSalesId===ADMIN_ID&&<th>Action</th>}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t border-gray-500/20"><td className="p-2">{r.date}</td><td className="p-2">{r.salesName}</td><td className="p-2">{r.category}</td><td className="p-2 text-center">{r.qty}</td>{currentSalesId===ADMIN_ID&&<td className="p-2"><button className="text-rose-500" onClick={()=>void remove(r.id)}>Hapus</button></td>}</tr>)}</tbody></table></div>
+<div className={`dg-scroll-reveal rounded-3xl border p-5 overflow-x-auto ${cardBg}`}><h3 className="text-xl font-bold mb-3">Riwayat Input</h3>{currentSalesRole==="Admin"&&<input type="password" placeholder="Admin password untuk hapus" value={engPassword} onChange={e=>setEngPassword(e.target.value)} className="p-2 rounded-xl text-gray-900 mb-3"/>}<table className="w-full text-sm"><thead><tr><th>Date</th><th>Staff</th><th>Category</th><th>Qty</th>{currentSalesRole==="Admin"&&<th>Action</th>}</tr></thead><tbody>{rows.map(r=><tr key={r.id} className="border-t border-gray-500/20"><td className="p-2">{r.date}</td><td className="p-2">{r.salesName}</td><td className="p-2">{r.category}</td><td className="p-2 text-center">{r.qty}</td>{currentSalesRole==="Admin"&&<td className="p-2"><button className="text-rose-500" onClick={()=>void remove(r.id)}>Hapus</button></td>}</tr>)}</tbody></table></div>
 </div>})()}
 {/* EST. INCENTIVE V2 — finance-blue responsive dashboard, sourced from DATABASE R:V. */}
               {activeTab === "est-incentive" && (() => {
@@ -4934,7 +4936,7 @@ return <div className="space-y-5">
               )}
 
               {/* TAB 6: FEEDBACK TIM */}
-              {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesId===ADMIN_ID}/>}
+              {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesRole==="Admin"}/>}
 
               {/* TAB 7: BNPL TRANSACTIONS */}
               {activeTab === "bnpl" && (()=>{ const brand=(n:string)=>{const k=n.toLowerCase().replace(/[^a-z0-9]/g,"");const catalog=[{aliases:["indodana"],name:"Indodana",color:"#33a852",domain:"indodana.id"},{aliases:["shopeepaylater","spaylater","shopeepay"],name:"SPayLater",color:"#ee6535",domain:"shopee.co.id"},{aliases:["laku6"],name:"Laku6",color:"#60a5fa",domain:"laku6.com"},{aliases:["akulaku"],name:"Akulaku",color:"#ef5364",domain:"akulaku.com"},{aliases:["kredivo"],name:"Kredivo",color:"#f58220",domain:"kredivo.id"},{aliases:["homecredit","hci"],name:"Home Credit",color:"#e31837",domain:"homecredit.co.id"},{aliases:["atome"],name:"Atome",color:"#a3c62c",domain:"atome.id"},{aliases:["gopaylater","gopaypaylater"],name:"GoPay Later",color:"#00aed6",domain:"gopay.co.id"}];const v=catalog.find(b=>b.aliases.some(a=>k===a||k.startsWith(a)));return v?{...v,url:"https://www.google.com/s2/favicons?domain="+v.domain+"&sz=64"}:{name:n,color:"#64748b",url:""};}; const logo=(n:string)=>{const v=brand(n);return <span className="inline-flex items-center min-w-0 h-9" style={{color:v.color}}>{v.url?<><img src={v.url} alt={v.name} className="h-7 w-7 object-contain mr-2" onError={e=>{e.currentTarget.style.display="none";e.currentTarget.nextElementSibling?.classList.remove("hidden")}}/><span className="font-black text-base">{v.name}</span></>:<span className="font-black text-lg tracking-tight">{v.name}</span>}</span>}; let offset=0; const total=bnplSummary.totalAmount; const stops=bnplSummary.tenders.map(t=>{const start=offset;offset+=total>0?t.amount/total*100:0;return brand(t.tender).color+" "+start+"% "+offset+"%"}); return (
@@ -5124,7 +5126,7 @@ return <div className="space-y-5">
       <UploadRawSalesModal
         isOpen={uploadModalOpen}
         onClose={() => setUploadModalOpen(false)}
-        isAdmin={currentSalesId===ADMIN_ID}
+        isAdmin={currentSalesRole==="Admin"}
         isDark={isDark}
         onMasterChanged={handleRefresh}
       />
