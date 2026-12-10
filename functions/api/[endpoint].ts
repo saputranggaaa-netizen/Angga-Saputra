@@ -36,22 +36,42 @@ function rejected(status: number, error: string) {
 }
 
 function resolvePreviewRequestIdentity(request: Request, env: Record<string, unknown>) {
-  const cookie = request.headers.get("Cookie") ?? "";
-  const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
-  if (sessionIdentity) return sessionIdentity;
-  const id = (request.headers.get("x-sales-id") || "").trim();
-  if (!/^\d{4,20}$/.test(id)) return null;
   let directory: Record<string, unknown> = {};
   try {
     const value = JSON.parse(typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "{}");
     if (value && typeof value === "object" && !Array.isArray(value)) directory = value;
   } catch {}
-  const name = directory[id];
-  if (typeof name !== "string" || !name.trim()) return null;
-  const adminId = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "22008089";
-  if (id === adminId) return null;
-  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\s,;]+/).filter(Boolean);
-  return { id, name: name.trim().slice(0, 120), role: picIds.includes(id) ? "PIC" as const : "Staff" as const };
+  const configuredAdminId = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "22008089";
+  const syntheticAdmin = Object.entries(directory).find(([, value]) =>
+    !!value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).role === "Admin"
+  );
+  const adminId = syntheticAdmin?.[0] || configuredAdminId;
+  const readName = (value: unknown): string => {
+    if (typeof value === "string") return value.trim();
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const name = (value as Record<string, unknown>).name;
+      return typeof name === "string" ? name.trim() : "";
+    }
+    return "";
+  };
+  const cookie = request.headers.get("Cookie") ?? "";
+  const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
+  if (sessionIdentity?.role === "Admin") {
+    return { id: adminId, name: readName(directory[adminId]) || sessionIdentity.name, role: "Admin" as const };
+  }
+  if (sessionIdentity) return sessionIdentity;
+
+  const id = (request.headers.get("x-sales-id") || "").trim();
+  if (!/^\\d{4,20}$/.test(id) || id === adminId) return null;
+  const entry = directory[id];
+  const name = readName(entry);
+  if (!name) return null;
+  const directoryRole = entry && typeof entry === "object" && !Array.isArray(entry)
+    ? (entry as Record<string, unknown>).role
+    : undefined;
+  if (directoryRole === "Admin") return null;
+  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\\s,;]+/).filter(Boolean);
+  return { id, name: name.slice(0, 120), role: directoryRole === "PIC" || picIds.includes(id) ? "PIC" as const : "Staff" as const };
 }
 
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
