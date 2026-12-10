@@ -25,6 +25,53 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     return error("Laporan ini memerlukan akses Store Leader.", 403);
   }
 
+  if (reader.id.startsWith("990000")) {
+    const database = env.DIGIPLUS_PREVIEW_DB as { prepare(sql: string): { bind(...values: unknown[]): { all<T>(): Promise<{ results: T[] }> }; all<T>(): Promise<{ results: T[] }> } } | undefined;
+    if (!database || typeof database.prepare !== "function") return error("Database akun uji Preview belum terhubung.", 503);
+    try {
+      if (name === "sales") {
+        const statement = reader.role === "Admin"
+          ? database.prepare("SELECT * FROM preview_sales ORDER BY txnDate, id")
+          : database.prepare("SELECT * FROM preview_sales WHERE salesId = ? ORDER BY txnDate, id").bind(reader.id);
+        const { results } = await statement.all<any>();
+        const incentives = await database.prepare("SELECT salesId, salesAmount, incentiveAmount FROM preview_incentive").all<any>();
+        const incentiveById = new Map(incentives.results.map(row => [String(row.salesId), Number(row.incentiveAmount) || 0]));
+        const amountById = new Map(incentives.results.map(row => [String(row.salesId), Number(row.salesAmount) || 0]));
+        const monthNames = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+        const rows = results.map((row:any, index:number) => {
+          const values:any[] = Array(22).fill(null);
+          const date = String(row.txnDate);
+          const month = monthNames[Number(date.slice(5,7))-1] + date.slice(0,4);
+          values[0]=date; values[1]=row.salesId; values[2]=row.salesName; values[3]=row.invoiceNo; values[4]=row.id;
+          values[5]=row.product; values[7]=Number(row.qty)||0; values[8]=Number(row.amount)||0; values[9]=row.subLob;
+          values[10]=row.brand; values[11]=row.lob==="Apple Devices"||row.lob==="Android Devices"?"DEVICES":row.lob.toUpperCase();
+          values[12]=month; values[14]="W2"; values[15]=row.brand;
+          const total=amountById.get(String(row.salesId))||0, incentive=incentiveById.get(String(row.salesId))||0;
+          values[17]=index===0||results[index-1]?.salesId!==row.salesId?Math.round(incentive*(Number(row.amount)||0)/Math.max(total,1)):0;
+          return values;
+        });
+        return Response.json({rows},{headers});
+      }
+      if (name === "financing") {
+        const { results } = await database.prepare("SELECT txnDate, invoiceNo, amount, paymentType, product, qty FROM preview_sales WHERE paymentType != 'Cash' ORDER BY txnDate, id").all<any>();
+        const monthNames = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+        return Response.json({rows:results.map(row=>[row.txnDate,row.invoiceNo,row.amount,row.paymentType,row.product,row.qty,monthNames[Number(String(row.txnDate).slice(5,7))-1]+String(row.txnDate).slice(0,4)])},{headers});
+      }
+      if (name === "targets" && reader.role === "Admin") {
+        const { results } = await database.prepare("SELECT * FROM preview_targets WHERE period = '2026-12' AND salesId != 'STORE' ORDER BY salesId").all<any>();
+        const rows:any[][] = Array.from({length:23},()=>[]);
+        rows[0][1]="Bulan"; rows[0][2]="Nama Staff"; rows[0][4]="Total Target MTD"; rows[0][5]="iPhone"; rows[0][9]="Total Target Apple Devices"; rows[0][10]="Samsung"; rows[0][11]="OPPO"; rows[0][16]="Total Target Android Devices"; rows[0][17]="Accessories"; rows[0][22]="Total Target VAS";
+        const value=(row:any, column:number)=>{const cells:any[]=Array(23).fill(null);cells[1]="Desember2026";cells[2]=row.salesId==="99000001"?"TEST STAFF":"TEST PIC";cells[4]=Number(row.targetAmount)||0; if(row.salesId==="99000001"){cells[5]=12000000;cells[9]=12000000;cells[10]=5000000;cells[16]=5000000;cells[17]=3000000;}else{cells[5]=3000000;cells[9]=3000000;cells[11]=5000000;cells[16]=5000000;cells[17]=2000000;}return cells;};
+        const targetRows=results.map(row=>value(row,0));
+        const filtered=reader.role==="Admin"?targetRows:targetRows.filter(row=>String(row[2])===reader.name);
+        return Response.json({rows:[rows,...filtered]},{headers});
+      }
+      return Response.json({rows:[]},{headers});
+    } catch {
+      return error("Gagal membaca data sintetis Preview.", 503);
+    }
+  }
+
   const sheetId = env.DIGIPLUS_DASHBOARD_SHEET_ID;
   const credentials = env.DIGIPLUS_DASHBOARD_READER_JSON;
   if (typeof sheetId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(sheetId) || typeof credentials !== "string") {
