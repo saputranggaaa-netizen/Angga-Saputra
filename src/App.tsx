@@ -658,8 +658,20 @@ export default function DigiplusOperationalEngine() {
     }
   },[]);
   useEffect(() => {window.sessionStorage.setItem("digi_ops_selected_month",selectedMonth);},[selectedMonth]);
-  const [momBaseMonth, setMomBaseMonth] = useState<string>("November2026");
-  const [momCompareMonth, setMomCompareMonth] = useState<string>("Oktober2026");
+  const salesMonthNames = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+  const shiftSalesMonth = (monthKey:string, offset:number) => {
+    const year=Number(monthKey.slice(-4));
+    const monthIndex=salesMonthNames.findIndex(name=>monthKey.startsWith(name));
+    if(monthIndex<0||!Number.isInteger(year))return monthKey;
+    const shifted=new Date(Date.UTC(year,monthIndex+offset,1));
+    return salesMonthNames[shifted.getUTCMonth()]+shifted.getUTCFullYear();
+  };
+  const currentSalesMonthKey = () => {
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit"}).format(new Date());
+    return salesMonthNames[Number(today.slice(5,7))-1]+today.slice(0,4);
+  };
+  const [momBaseMonth, setMomBaseMonth] = useState<string>(selectedMonth);
+  const [momCompareMonth, setMomCompareMonth] = useState<string>(() => shiftSalesMonth(selectedMonth,-1));
   const [momMode, setMomMode] = useState<"mtd" | "full">("mtd");
   const [growthView,setGrowthView]=useState<"mom"|"yoy">("mom");
   const [growthCategory,setGrowthCategory]=useState("All Categories");
@@ -1075,6 +1087,17 @@ export default function DigiplusOperationalEngine() {
       return parse(b)-parse(a);
     });
   },[transactions,targetSheetMonth,selectedMonth]);
+  const growthBaseDefault=selectedMonth==="ALL"?(availableMonths[0]||currentSalesMonthKey()):selectedMonth;
+  const growthMonthOptions=useMemo(()=>{
+    const values=new Set([...availableMonths,momBaseMonth,momCompareMonth].filter(value=>value!=="ALL"));
+    const parse=(value:string)=>{const monthIndex=salesMonthNames.findIndex(name=>value.startsWith(name));return monthIndex<0?0:Number(value.slice(-4))*12+monthIndex;};
+    return [...values].sort((a,b)=>parse(b)-parse(a));
+  },[availableMonths,momBaseMonth,momCompareMonth]);
+  useEffect(()=>{
+    if(growthBaseDefault==="ALL")return;
+    setMomBaseMonth(growthBaseDefault);
+    setMomCompareMonth(shiftSalesMonth(growthBaseDefault,-1));
+  },[growthBaseDefault]);
 
   // Column O is the authoritative week label; never derive a new week number.
   const getTransactionWeek = (t: RawTransaction): string => {
@@ -2724,7 +2747,7 @@ Indosat IM3 : ${isatText}`;
     return <div className="space-y-4 sm:space-y-6">
       <div className={card+" space-y-4"}><div><p className="text-[11px] uppercase tracking-widest font-bold text-sky-600">QF01 · Growth Intelligence</p><h2 className="text-2xl font-black text-slate-950 dark:text-white">Sales Growth Analysis</h2><p className={`text-xs ${textMuted}`}>Perbandingan tanggal setara 1–{cut} · WIB</p></div>
       <div className="grid grid-cols-2 gap-2 rounded-xl p-1 bg-slate-500/10">{([{id:"mom",label:"vs Last Month"},{id:"yoy",label:"vs Last Year"}] as const).map(v=><button type="button" key={v.id} onClick={()=>{setGrowthView(v.id);setGrowthExpanded(null)}} className={`py-3 rounded-xl font-black text-xs sm:text-sm ${growthView===v.id?"bg-blue-600 text-white":"text-slate-700 dark:text-slate-200"}`}>{v.label}</button>)}</div>
-      {growthView==="mom"&&<div className="flex flex-wrap gap-2 items-center"><select aria-label="Periode" value={momMode} onChange={e=>setMomMode(e.target.value as "mtd"|"full")} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white"><option value="mtd">MTD · Tanggal Setara</option><option value="full">Full Month</option></select><select aria-label="Bulan pembanding" value={momCompareMonth} onChange={e=>setMomCompareMonth(e.target.value)} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white">{availableMonths.map(m=><option key={m} value={m}>{m}</option>)}</select><span className="text-xs font-bold">vs</span><select aria-label="Bulan berjalan" value={momBaseMonth} onChange={e=>setMomBaseMonth(e.target.value)} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white">{availableMonths.map(m=><option key={m} value={m}>{m}</option>)}</select></div>}
+      {growthView==="mom"&&<div className="flex flex-wrap gap-2 items-center"><select aria-label="Periode" value={momMode} onChange={e=>setMomMode(e.target.value as "mtd"|"full")} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white"><option value="mtd">MTD · Tanggal Setara</option><option value="full">Full Month</option></select><select aria-label="Bulan pembanding" value={momCompareMonth} onChange={e=>setMomCompareMonth(e.target.value)} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white">{growthMonthOptions.map(m=><option key={m} value={m}>{m}</option>)}</select><span className="text-xs font-bold">vs</span><select aria-label="Bulan berjalan" value={momBaseMonth} onChange={e=>setMomBaseMonth(e.target.value)} className="rounded-xl border p-2 text-xs bg-white text-slate-900 dark:bg-slate-800 dark:text-white">{growthMonthOptions.map(m=><option key={m} value={m}>{m}</option>)}</select></div>}
       <div className="flex gap-2 overflow-x-auto pb-1">{categories.map(cat=><button type="button" key={cat} onClick={()=>{setGrowthCategory(cat);setGrowthExpanded(null)}} className={`shrink-0 rounded-full px-3 py-2 text-xs font-bold ${growthCategory===cat?"bg-sky-600 text-white":"bg-slate-500/10 text-slate-700 dark:text-slate-200"}`}>{cat}</button>)}</div></div>
       {growthView==="yoy"&&<p className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-3 text-xs text-slate-700 dark:text-slate-200">Last Year: sumber <strong>breakdwon MSR</strong> kolom G–O (2025). Data transaksi tahun lalu tidak memuat Sales ID, sehingga ranking per staff hanya tersedia pada Last Month. {lastYearState==="loading"?"Memuat data tahun lalu…":lastYearState==="error"?"Data tahun lalu gagal dimuat.":""}</p>}
       <div className="grid sm:grid-cols-3 gap-3">{[{label:"Current MTD",value:money(current)},{label:growthView==="mom"?"Last Month":"Last Year",value:available?money(previous):"Belum tersedia"},{label:"Growth",value:available?pctText(current,previous):"N/A"}].map(k=><div key={k.label} className={card}><p className={`text-xs ${textMuted}`}>{k.label}</p><p className="text-xl font-black mt-2 text-slate-950 dark:text-white">{k.value}</p></div>)}</div>
