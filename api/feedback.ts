@@ -28,7 +28,7 @@ async function sheets(method:string,range:string,body?:any,extra=""){
 }
 
 
-const ADMIN_ID="22008089";
+const ADMIN_ID=process.env.PREVIEW_ADMIN_SALES_ID||"22008089";
 const COOKIE="digiplus_feedback_session";
 const secret=()=>process.env.ADMIN_SESSION_SECRET||process.env.PRICE_LIST_UPLOAD_ADMIN_KEY||"";
 // Keep this serverless handler self-contained for Node ESM runtime.

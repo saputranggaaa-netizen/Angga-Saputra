@@ -1,5 +1,4 @@
 import { previewNirwana } from "../../preview-storage/nirwana";
-import { authenticatePreviewTest, clearPreviewTestCookie, issuePreviewTestCookie, resolvePreviewTestIdentity } from "../_lib/preview-test-auth";
 import { previewEngagement } from "../../preview-storage/engagement";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { previewTraffic } from "../../preview-storage/traffic";
@@ -36,6 +35,25 @@ function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function resolvePreviewRequestIdentity(request: Request, env: Record<string, unknown>) {
+  const cookie = request.headers.get("Cookie") ?? "";
+  const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
+  if (sessionIdentity) return sessionIdentity;
+  const id = (request.headers.get("x-sales-id") || "").trim();
+  if (!/^\d{4,20}$/.test(id)) return null;
+  let directory: Record<string, unknown> = {};
+  try {
+    const value = JSON.parse(typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "{}");
+    if (value && typeof value === "object" && !Array.isArray(value)) directory = value;
+  } catch {}
+  const name = directory[id];
+  if (typeof name !== "string" || !name.trim()) return null;
+  const adminId = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "22008089";
+  if (id === adminId) return null;
+  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\s,;]+/).filter(Boolean);
+  return { id, name: name.trim().slice(0, 120), role: picIds.includes(id) ? "PIC" as const : "Staff" as const };
+}
+
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
@@ -65,27 +83,17 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return adaptHandler(request, h1);
   }
 
-  // Synthetic accounts are configured only in this isolated Preview environment.
+  if (endpoint === "access-log" && method === "POST") {
+    const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
+    if (body?.action === "staff-profile") return adaptHandler(request, h0);
+  }
   if (endpoint === "feedback" && method === "POST" && !url.search) {
-    const body = await request.clone().json().catch(() => null) as { action?: unknown; salesId?: unknown; password?: unknown } | null;
-    if (!body) return rejected(400, "JSON tidak valid.");
-    if (body.action === "login") {
-      const id = typeof body.salesId === "string" ? body.salesId.trim() : "";
-      const password = typeof body.password === "string" ? body.password : "";
-      if (!/^\d{4,20}$/.test(id) || password.length < 8 || password.length > 128)
-        return rejected(401, "Kredensial akun uji tidak sesuai.");
-      const identity = await authenticatePreviewTest(env as Parameters<typeof authenticatePreviewTest>[0], id, password);
-      if (!identity) return rejected(401, "Kredensial akun uji tidak sesuai.");
-      const response = Response.json({ ok: true, identity: { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } }, { headers: { "Cache-Control": "no-store", "Set-Cookie": await issuePreviewTestCookie(env as Parameters<typeof issuePreviewTestCookie>[0], identity.id) } });
-      return response;
-    }
-    if (body.action === "logout") {
-      return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": clearPreviewTestCookie() } });
-    }
+    const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
+    if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3);
   }
 
-  const previewIdentity = await resolvePreviewTestIdentity(request, env as Parameters<typeof resolvePreviewTestIdentity>[1]);
-  const identity = previewIdentity || resolveDashboardIdentity({ headers: { cookie: request.headers.get("Cookie") ?? "" } });
+  const identity = resolvePreviewRequestIdentity(request, env);
+  if (!identity) return rejected(401, "Sesi staff diperlukan.");
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   if (endpoint === "dashboard-session") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");

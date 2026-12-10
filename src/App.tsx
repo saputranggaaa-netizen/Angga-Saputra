@@ -13,7 +13,7 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 
-const ADMIN_ID = "22008089";
+const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
 
 async function readApiJson(response: Response, operation: string): Promise<any> {
@@ -1002,11 +1002,22 @@ export default function DigiplusOperationalEngine() {
   useEffect(() => {
     setIsMounted(true);
     applyTheme(localStorage.getItem("digi_ops_theme") === "light" ? "light" : "dark");
-    const controller = new AbortController();
-    void loadDashboardIdentity(controller.signal).then(identity => {
-      if (!controller.signal.aborted && !loginPending.current) applyIdentity(identity);
-    }).catch(() => {});
-    return () => controller.abort();
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const inputUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      let apiRequest = false;
+      try {
+        const url = new URL(inputUrl, window.location.href);
+        apiRequest = url.origin === window.location.origin && url.pathname.startsWith("/api/");
+      } catch {}
+      if (!apiRequest) return nativeFetch(input, init);
+      const headers = new Headers(input instanceof Request ? input.headers : undefined);
+      new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
+      const salesId = localStorage.getItem("digi_ops_user") || "";
+      if (salesId) headers.set("x-sales-id", salesId);
+      return nativeFetch(input, { ...init, headers });
+    };
+    return () => { window.fetch = nativeFetch; };
   }, []);
 
   useEffect(() => {
@@ -1039,50 +1050,48 @@ export default function DigiplusOperationalEngine() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loginPending.current) return;
-    const salesId = salesIdInput.trim();
-    if (!salesId) {
-      setLoginErr("Harap masukkan Sales ID Anda!");
-      return;
-    }
+    const cleanId = salesIdInput.trim();
+    if (!cleanId) { setLoginErr("Harap masukkan Sales ID Anda!"); return; }
+    if (cleanId !== ADMIN_ID && passwordInput !== "Welcome@123") { setLoginErr("Kata sandi tidak sesuai."); return; }
     loginPending.current = true;
     setLoginErr("");
     try {
-      const admin = salesId === ADMIN_ID;
-      const response = await fetch(admin ? "/api/admin-session" : "/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(admin ? { password: passwordInput } : { action: "login", salesId, password: passwordInput }),
-      });
-      const result = await readApiJson(response, "Login");
-      if (!response.ok) throw new Error(result.error || ("Autentikasi gagal (HTTP " + response.status + ")."));
+      const admin = cleanId === ADMIN_ID;
+      if (admin) {
+        const response = await fetch("/api/admin-session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: passwordInput }) });
+        const contentType = response.headers.get("content-type") || "";
+        const result = contentType.includes("application/json") ? await response.json() : null;
+        if (!response.ok || !result?.admin) throw new Error(result?.error || ("Autentikasi Admin gagal (HTTP " + response.status + ")."));
+      }
+      const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
+      const detectedName = admin ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || await lookupStaffName(cleanId) || "Staff");
+      localStorage.setItem("digi_ops_user", cleanId);
+      localStorage.setItem("digi_ops_name", detectedName);
       const identity = await loadDashboardIdentity();
-      if (identity.id !== salesId) throw new Error("Akun sesi berbeda. Keluar dan masuk kembali.");
+      if (identity.id !== cleanId) throw new Error("Sales ID tidak dikenali pada data Preview.");
       applyIdentity(identity);
       setShowWelcome(true);
       setPasswordInput("");
       if (identity.role === "Admin") void recordAccess(identity.id, identity.name);
     } catch (error) {
+      localStorage.removeItem("digi_ops_user");
+      localStorage.removeItem("digi_ops_name");
       setLoginErr(error instanceof Error ? error.message : "Autentikasi belum tersedia.");
-    } finally {
-      loginPending.current = false;
-    }
+    } finally { loginPending.current = false; }
   };
 
-  const handleLogout = async () => {
-    if (loginPending.current) return;
-    loginPending.current = true;
-    try {
-      const [admin, staff] = await Promise.all([
-        fetch("/api/admin-session", { method: "DELETE" }),
-        fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }),
-      ]);
-      if (!admin.ok || !staff.ok) throw new Error("Keluar belum berhasil. Coba lagi.");
-      salesRequest.current?.abort();
-      window.location.reload();
-    } catch (error) {
-      setDataLoadError(error instanceof Error ? error.message : "Keluar belum berhasil.");
-      loginPending.current = false;
-    }
+  const handleLogout = () => {
+    void fetch("/api/admin-session", { method: "DELETE" }).catch(() => {});
+    void fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }).catch(() => {});
+    localStorage.removeItem("digi_ops_user");
+    localStorage.removeItem("digi_ops_name");
+    salesRequest.current?.abort();
+    setIsLoggedIn(false);
+    setCurrentSalesId("");
+    setCurrentSalesName("");
+    setCurrentSalesRole("Staff");
+    setShowWelcome(false);
+    setLoginErr("");
   };
 
   const availableMonths = useMemo(() => {
