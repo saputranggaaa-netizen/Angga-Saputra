@@ -39,7 +39,7 @@ function rejected(status: number, error: string) {
 export async function onRequest(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   // This isolated branch can serve only the fingerprinted synthetic workbook.
@@ -94,6 +94,38 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   if (endpoint === "dashboard-sales") {
     return readDashboardSheet(request, env, identity);
   }
+  if (endpoint === "preview-data") {
+    if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
+    const collection = url.searchParams.get("collection");
+    if (url.searchParams.size !== 1 || !["sales", "targets", "soh", "incentive", "access-log"].includes(collection || "")) return rejected(400, "Koleksi Preview tidak dikenal.");
+    if (collection === "access-log" && identity.role !== "Admin") return rejected(403, "Access Log hanya untuk Admin.");
+    const scoped = identity.role === "Staff" && collection !== "soh" && collection !== "access-log";
+    const staffClause = scoped ? " WHERE salesId = ?" : "";
+    const table = collection === "sales" ? "preview_sales" : collection === "targets" ? "preview_targets" : collection === "soh" ? "preview_soh" : collection === "incentive" ? "preview_incentive" : "preview_access_log";
+    const sql = collection === "access-log" ? "SELECT * FROM preview_access_log ORDER BY createdAt DESC" : "SELECT * FROM " + table + staffClause + (collection === "soh" ? " ORDER BY product" : collection === "sales" ? " ORDER BY txnDate, id" : " ORDER BY id");
+    const result = scoped ? await database.prepare(sql).bind(identity.id).all() : await database.prepare(sql).all();
+    return Response.json({ rows: result.results }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (endpoint === "access-log") {
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
+    if (method === "GET") {
+      if (identity.role !== "Admin") return rejected(403, "Access Log hanya untuk Admin.");
+      const { results } = await database.prepare("SELECT * FROM preview_access_log ORDER BY createdAt DESC LIMIT 500").all();
+      return Response.json({ rows: results }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (method !== "POST") return rejected(405, "Metode tidak diizinkan.");
+    const body = await request.json().catch(() => null) as { salesId?: unknown; salesName?: unknown } | null;
+    if (!body || body.salesId !== identity.id) return rejected(403, "Akun hanya dapat mencatat Access Log milik sendiri.");
+    const id = crypto.randomUUID(), createdAt = new Date().toISOString();
+    const device = (request.headers.get("User-Agent") || "unknown").slice(0, 250);
+    await database.prepare("INSERT INTO preview_access_log (id, salesId, salesName, action, device, createdAt) VALUES (?, ?, ?, 'login', ?, ?)").bind(id, identity.id, identity.name, device, createdAt).run();
+    return Response.json({ ok: true, id, createdAt }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  }
+
   if (endpoint === "store-traffic" || endpoint === "customer-engagement" || endpoint === "nirwana") {
     const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
     if (typeof database?.prepare !== "function") {
