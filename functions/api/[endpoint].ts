@@ -36,7 +36,7 @@ function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export async function onRequest(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
+async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
   if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
@@ -241,4 +241,16 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
 
   // This branch is for isolated Cloudflare testing. Legacy endpoints may use live stores.
   return rejected(403, "Fitur ini belum tersedia di lingkungan uji.");
+}
+
+
+export async function onRequest(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}): Promise<Response> {
+  try {
+    return await handleApi(context);
+  } catch (error) {
+    const endpoint = typeof context.params.endpoint === "string" ? context.params.endpoint : "unknown";
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("Unhandled Preview API error", { endpoint, method: context.request.method, detail });
+    return Response.json({ error: "Terjadi kesalahan pada API Preview.", code: "PREVIEW_API_INTERNAL_ERROR" }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  }
 }
