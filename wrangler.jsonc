@@ -3,7 +3,10 @@
   "name": "digiplus-gi-dashboard",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-11",
-  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env"
+  ],
   "upload_source_maps": true,
   "assets": {
     "binding": "ASSETS",
@@ -12,5 +15,8 @@
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
+  },
+  "vars": {
+    "VERCEL_ENV": "production"
   }
 }
