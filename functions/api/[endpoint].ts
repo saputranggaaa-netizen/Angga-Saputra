@@ -1,3 +1,4 @@
+import { previewNirwana } from "../../preview-storage/nirwana";
 import { previewEngagement } from "../../preview-storage/engagement";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { previewTraffic } from "../../preview-storage/traffic";
@@ -86,7 +87,7 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   if (endpoint === "dashboard-sales") {
     return readDashboardSheet(request, env, identity);
   }
-  if (endpoint === "store-traffic" || endpoint === "customer-engagement") {
+  if (endpoint === "store-traffic" || endpoint === "customer-engagement" || endpoint === "nirwana") {
     const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
     if (typeof database?.prepare !== "function") {
       return rejected(503, "Database operasional khusus Preview belum terhubung.");
@@ -107,6 +108,9 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
         const name = directory && Object.hasOwn(directory, id) ? directory[id] : undefined;
         return typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : undefined;
       };
+      if (endpoint === "nirwana") {
+        return await previewNirwana(request, database, identity, findStaff);
+      }
       return await previewEngagement(request, database, identity, findStaff, allowCorrection);
     } catch {
       return rejected(503, "Penyimpanan operasional Preview belum siap.");
