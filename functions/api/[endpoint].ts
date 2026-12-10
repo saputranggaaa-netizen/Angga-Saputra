@@ -109,6 +109,49 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     return Response.json({ rows: result.results }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
+  if (endpoint === "price-catalog-sheet") {
+    if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
+    const { results } = await database.prepare("SELECT sku, product, brand, stockQty, location, updatedAt FROM preview_soh ORDER BY product").all<any>();
+    const products = results.map(row => ({ barcodes: [], stock: Number(row.stockQty), source: "Synthetic Preview", brand: row.brand, article: row.sku, name: row.product, category: row.brand, normal: null, installment12: null, installment24: null, repriced: null, price: null, promo: "", bundling: null, cashBundling: null, location: row.location, updatedAt: row.updatedAt }));
+    return Response.json({ products, stockProducts: products, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (endpoint === "price-catalog-upload") {
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
+    if (url.searchParams.get("inventory") !== "1") return Response.json({ history: [], warning: "Upload spreadsheet dinonaktifkan di Preview." }, { headers: { "Cache-Control": "private, no-store" } });
+    if (method === "GET") {
+      const { results } = await database.prepare("SELECT kind, article, value FROM preview_inventory_settings ORDER BY kind, article").all<any>();
+      const mapping:Record<string,string>={}, incoming:Record<string,number>={};
+      for (const row of results) if (row.kind === "mapping") mapping[row.article] = row.value; else incoming[row.article] = Number(row.value) || 0;
+      return Response.json({ mapping, incoming }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (method !== "POST") return rejected(405, "Metode tidak diizinkan.");
+    if (identity.role !== "Admin") return rejected(403, "Perubahan SOH hanya untuk Admin Preview.");
+    const body = await request.json().catch(() => null) as { kind?: unknown; article?: unknown; value?: unknown } | null;
+    if (!body || (body.kind !== "mapping" && body.kind !== "incoming") || typeof body.article !== "string" || !body.article.trim() || body.article.length > 120) return rejected(400, "Input inventory tidak valid.");
+    if (body.value === null) {
+      await database.prepare("DELETE FROM preview_inventory_settings WHERE kind = ? AND article = ?").bind(body.kind, body.article).run();
+    } else {
+      const value = body.kind === "incoming" ? Number(body.value) : String(body.value || "");
+      if ((body.kind === "incoming" && (!Number.isSafeInteger(value) || Number(value) < 0)) || (body.kind === "mapping" && (!value || value.length > 120))) return rejected(400, "Nilai inventory tidak valid.");
+      await database.prepare("INSERT INTO preview_inventory_settings (kind, article, value, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, article) DO UPDATE SET value=excluded.value, updatedAt=excluded.updatedAt, updatedBy=excluded.updatedBy").bind(body.kind, body.article, String(value), new Date().toISOString(), identity.id).run();
+    }
+    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (endpoint === "product-catalog") {
+    if (method !== "GET") return rejected(403, "Upload katalog dinonaktifkan di Preview.");
+    return Response.json({ files: [] }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  if (endpoint === "samsung-promos") {
+    if (method !== "GET") return rejected(403, "Publikasi promo dinonaktifkan di Preview.");
+    return Response.json({ promos: [] }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
   if (endpoint === "access-log") {
     const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
     if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
