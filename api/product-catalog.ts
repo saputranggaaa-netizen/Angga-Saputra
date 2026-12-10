@@ -15,7 +15,7 @@ export default async function handler(req:any,res:any){
   const a=Buffer.from(supplied),b=Buffer.from(expected);
   if(a.length!==b.length||!timingSafeEqual(a,b))return res.status(403).json({error:"Password admin salah"});
   if(typeof payload?.pathname!=="string"||!/^internal-product-catalog\/(Digimap|Digiplus)\/[^/\\]{1,160}\.(pdf|xlsx|xls|csv)$/i.test(payload.pathname))return res.status(400).json({error:"Kategori atau format file tidak valid"});
-  const result=await handleUpload({body,request:req,onBeforeGenerateToken:async()=>({allowedContentTypes:["application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-excel","text/csv","application/octet-stream"],maximumSizeInBytes:20*1024*1024,addRandomSuffix:true}),onUploadCompleted:async()=>{}});
+  const result=await handleUpload({body,request:req.rawRequest||req,onBeforeGenerateToken:async()=>({allowedContentTypes:["application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.ms-excel","text/csv","application/octet-stream"],maximumSizeInBytes:20*1024*1024,addRandomSuffix:true}),onUploadCompleted:async()=>{}});
   return res.status(200).json(result);
  }catch(e){return res.status(500).json({error:e instanceof Error?e.message:"Gagal memproses dokumen"});}
 }
