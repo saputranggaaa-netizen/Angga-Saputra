@@ -16,6 +16,18 @@ import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 const ADMIN_ID = "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
 
+async function readApiJson(response: Response, operation: string): Promise<any> {
+  const body = await response.text();
+  const contentType = response.headers.get("content-type") || "(missing)";
+  try {
+    return body ? JSON.parse(body) : {};
+  } catch {
+    const path = (() => { try { return new URL(response.url).pathname; } catch { return "(unknown endpoint)"; } })();
+    const excerpt = body.replace(/\s+/g, " ").trim().slice(0, 100);
+    throw new Error(operation + " API returned non-JSON: HTTP " + response.status + "; Content-Type " + contentType + "; redirected " + response.redirected + "; endpoint " + path + "; body " + JSON.stringify(excerpt));
+  }
+}
+
 async function loadDashboardTab(tab: "sales" | "financing" | "targets" | "previousYear", signal: AbortSignal) {
   const response = await fetch("/api/dashboard-sales?tab=" + tab, { cache: "no-store", signal });
   const result = await response.json();
@@ -26,8 +38,9 @@ async function loadDashboardTab(tab: "sales" | "financing" | "targets" | "previo
 
 async function loadDashboardIdentity(signal?: AbortSignal): Promise<DashboardIdentity> {
   const response = await fetch("/api/dashboard-session", { cache: "no-store", signal });
-  if (!response.ok) throw new Error("Sesi dashboard belum tersedia.");
-  return (await response.json()).identity;
+  const result = await readApiJson(response, "Dashboard session");
+  if (!response.ok) throw new Error(result.error || ("Dashboard session HTTP " + response.status));
+  return result.identity;
 }
 
 const RETAIL_BRAND_ICONS: Record<string,string> = {APPLE:"apple",SAMSUNG:"samsung",XIAOMI:"xiaomi",OPPO:"oppo",HUAWEI:"huawei",INFINIX:"infinix",MOTOROLA:"motorola",ANDROID:"android",QOALA:"shield",TELKOMSEL:"telkomsel",XL:"xl",INDOSAT:"indosat"};
@@ -1040,8 +1053,8 @@ export default function DigiplusOperationalEngine() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(admin ? { password: passwordInput } : { action: "login", salesId, password: passwordInput }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Autentikasi gagal.");
+      const result = await readApiJson(response, "Login");
+      if (!response.ok) throw new Error(result.error || ("Autentikasi gagal (HTTP " + response.status + ")."));
       const identity = await loadDashboardIdentity();
       if (identity.id !== salesId) throw new Error("Akun sesi berbeda. Keluar dan masuk kembali.");
       applyIdentity(identity);
