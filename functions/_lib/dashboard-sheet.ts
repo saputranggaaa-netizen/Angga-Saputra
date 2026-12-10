@@ -47,7 +47,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
           values[10]=row.brand; values[11]=row.lob==="Apple Devices"||row.lob==="Android Devices"?"DEVICES":row.lob.toUpperCase();
           values[12]=month; values[14]="W2"; values[15]=row.brand;
           const total=amountById.get(String(row.salesId))||0, incentive=incentiveById.get(String(row.salesId))||0;
-          values[17]=index===0||results[index-1]?.salesId!==row.salesId?Math.round(incentive*(Number(row.amount)||0)/Math.max(total,1)):0;
+          values[17]=Math.round(incentive*(Number(row.amount)||0)/Math.max(total,1));
           return values;
         });
         return Response.json({rows},{headers});
