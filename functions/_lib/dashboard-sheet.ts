@@ -1,5 +1,3 @@
-import { createSign } from "node:crypto";
-
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const readScope = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const defaultTabs = {
@@ -33,6 +31,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     return error("Sumber data dashboard belum dikonfigurasi.", 503);
   }
 
+  let stage = "konfigurasi";
   try {
     const tab = name as Tab;
     const overrides = typeof env.DIGIPLUS_DASHBOARD_TAB_IDS === "string"
@@ -44,21 +43,40 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
       return error("Sumber data dashboard belum dikonfigurasi.", 503);
     }
 
+    stage = "format kunci RSA";
+    const match = account.private_key.trim().match(/^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/);
+    if (!match) return error("Format kunci akun layanan Google tidak valid.", 503);
+    const key = await crypto.subtle.importKey(
+      "pkcs8",
+      Uint8Array.from(atob(match[1].replace(/\s/g, "")), byte => byte.charCodeAt(0)),
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
     const now = Math.floor(Date.now() / 1000);
     const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
     const payload = encode({ alg: "RS256", typ: "JWT" }) + "." + encode({
       iss: account.client_email, scope: readScope, aud: tokenUrl, iat: now, exp: now + 300,
     });
-    const signature = createSign("RSA-SHA256").update(payload).sign(account.private_key, "base64url");
+    const signature = Buffer.from(await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(payload),
+    )).toString("base64url");
+    stage = "permintaan token Google";
     const tokenResponse = await fetch(tokenUrl, {
       method: "POST",
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: payload + "." + signature,
       }),
     });
-    if (!tokenResponse.ok) return error("Sumber data dashboard tidak tersedia.", 502);
+    if (!tokenResponse.ok) {
+      const result = await tokenResponse.json().catch(() => null) as { error?: string } | null;
+      if (result?.error === "invalid_grant") return error("Google menolak kunci akun layanan (invalid_grant).", 502);
+      if (result?.error === "unauthorized_client") return error("Google menolak akses akun layanan (unauthorized_client).", 502);
+      return error("Permintaan token Google gagal (" + tokenResponse.status + ").", 502);
+    }
     const { access_token: token } = await tokenResponse.json() as { access_token?: string };
-    if (!token) return error("Sumber data dashboard tidak tersedia.", 502);
+    if (!token) return error("Google tidak mengembalikan token akses.", 502);
+    stage = "pembacaan Google Sheets";
 
     const google = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values:batchGetByDataFilter`, {
       method: "POST",
@@ -70,7 +88,16 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
         dateTimeRenderOption: "FORMATTED_STRING",
       }),
     });
-    if (!google.ok) return error("Sumber data dashboard tidak tersedia.", 502);
+    if (!google.ok) {
+      const result = await google.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
+      if (result?.error?.details?.some(item => item.reason === "SERVICE_DISABLED")) {
+        return error("Google Sheets API belum aktif pada project akun layanan.", 502);
+      }
+      if (google.status === 403 || google.status === 404) {
+        return error("Google Sheets menolak akses spreadsheet uji (" + google.status + ").", 502);
+      }
+      return error("Permintaan Google Sheets gagal (" + google.status + ").", 502);
+    }
     const result = await google.json() as { valueRanges?: { valueRange?: { values?: unknown[][] } }[] };
     const range = result.valueRanges?.[0]?.valueRange;
     if (!range) return error("Tab dashboard tidak tersedia.", 502);
@@ -82,6 +109,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
       .map(row => row.map((cell, index) => reportColumns.has(index) ? cell : null));
     return Response.json({ rows: ownedRows }, { headers });
   } catch {
-    return error("Sumber data dashboard tidak tersedia.", 502);
+    return error("Gagal pada tahap " + stage + ".", 502);
   }
 }
+
