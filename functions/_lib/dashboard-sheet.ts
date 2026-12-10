@@ -1,10 +1,10 @@
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const readScope = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const defaultTabs = {
-  sales: { sheetId: 602901290, endColumnIndex: 22 },
-  financing: { sheetId: 2697970, endColumnIndex: 7 },
-  targets: { sheetId: 685849310, endColumnIndex: 23 },
-  previousYear: { sheetId: 1473007559, endColumnIndex: 15 },
+  sales: { sheetId: 492297312, endColumnIndex: 22 },
+  financing: { sheetId: 1290839389, endColumnIndex: 7 },
+  targets: { sheetId: 1810257634, endColumnIndex: 23 },
+  previousYear: { sheetId: 338768680, endColumnIndex: 15 },
 };
 type Tab = keyof typeof defaultTabs;
 type DashboardReader = { id: string; role: "Admin" | "Staff" | "PIC" };
@@ -31,19 +31,21 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     return error("Sumber data dashboard belum dikonfigurasi.", 503);
   }
 
-  let stage = "konfigurasi";
+  // The isolated Preview host is already pinned to this synthetic workbook.
+  const tab = defaultTabs[name as Tab];
+  let account: { client_email?: unknown; private_key?: unknown } | null;
   try {
-    const tab = name as Tab;
-    const overrides = typeof env.DIGIPLUS_DASHBOARD_TAB_IDS === "string"
-      ? JSON.parse(env.DIGIPLUS_DASHBOARD_TAB_IDS) : {};
-    const tabId: unknown = overrides[tab] ?? defaultTabs[tab].sheetId;
-    const account = JSON.parse(credentials);
-    if (!Number.isSafeInteger(tabId) || Number(tabId) < 0 ||
-        typeof account?.client_email !== "string" || typeof account.private_key !== "string") {
-      return error("Sumber data dashboard belum dikonfigurasi.", 503);
-    }
+    const parsed = JSON.parse(credentials.trim());
+    account = typeof parsed === "string" ? JSON.parse(parsed.trim()) : parsed;
+  } catch {
+    return error("Secret akun layanan Google bukan JSON yang valid.", 503);
+  }
+  if (typeof account?.client_email !== "string" || typeof account.private_key !== "string") {
+    return error("Secret akun layanan Google tidak memuat client_email dan private_key.", 503);
+  }
 
-    stage = "format kunci RSA";
+  let stage = "format kunci RSA";
+  try {
     const match = account.private_key.trim().match(/^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/);
     if (!match) return error("Format kunci akun layanan Google tidak valid.", 503);
     const key = await crypto.subtle.importKey(
@@ -82,7 +84,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
       method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({
-        dataFilters: [{ gridRange: { sheetId: tabId, endColumnIndex: defaultTabs[tab].endColumnIndex } }],
+        dataFilters: [{ gridRange: { sheetId: tab.sheetId, endColumnIndex: tab.endColumnIndex } }],
         majorDimension: "ROWS",
         valueRenderOption: "UNFORMATTED_VALUE",
         dateTimeRenderOption: "FORMATTED_STRING",
