@@ -62,7 +62,7 @@ function resolvePreviewRequestIdentity(request: Request, env: Record<string, unk
   if (sessionIdentity) return sessionIdentity;
 
   const id = (request.headers.get("x-sales-id") || "").trim();
-  if (!/^\\d{4,20}$/.test(id) || id === adminId) return null;
+  if (!/^\d{4,20}$/.test(id) || id === adminId) return null;
   const entry = directory[id];
   const name = readName(entry);
   if (!name) return null;
@@ -70,7 +70,7 @@ function resolvePreviewRequestIdentity(request: Request, env: Record<string, unk
     ? (entry as Record<string, unknown>).role
     : undefined;
   if (directoryRole === "Admin") return null;
-  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\\s,;]+/).filter(Boolean);
+  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\s,;]+/).filter(Boolean);
   return { id, name: name.slice(0, 120), role: directoryRole === "PIC" || picIds.includes(id) ? "PIC" as const : "Staff" as const };
 }
 
