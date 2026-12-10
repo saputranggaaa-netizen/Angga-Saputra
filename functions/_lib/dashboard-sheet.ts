@@ -57,7 +57,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
         const monthNames = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
         return Response.json({rows:results.map(row=>[row.txnDate,row.invoiceNo,row.amount,row.paymentType,row.product,row.qty,monthNames[Number(String(row.txnDate).slice(5,7))-1]+String(row.txnDate).slice(0,4)])},{headers});
       }
-      if (name === "targets" && reader.role === "Admin") {
+      if (name === "targets") {
         const { results } = await database.prepare("SELECT * FROM preview_targets WHERE period = '2026-12' AND salesId != 'STORE' ORDER BY salesId").all<any>();
         const header:any[] = Array(23).fill(null);
         header[1]="Bulan"; header[2]="Nama Staff"; header[4]="Total Target MTD"; header[5]="iPhone"; header[9]="Total Target Apple Devices"; header[10]="Samsung"; header[11]="OPPO"; header[16]="Total Target Android Devices"; header[17]="Accessories"; header[22]="Total Target VAS";
