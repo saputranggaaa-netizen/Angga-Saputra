@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { previewTraffic } from "../../preview-storage/traffic";
 // Cloudflare Pages compatibility bridge. Existing API handlers remain unchanged.
 import { readDashboardSheet } from "../_lib/dashboard-sheet";
 import { adaptHandler } from "../_lib/vercel-adapter";
@@ -82,6 +84,22 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   }
   if (endpoint === "dashboard-sales") {
     return readDashboardSheet(request, env, identity);
+  }
+  if (endpoint === "store-traffic") {
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") {
+      return rejected(503, "Database Store Traffic khusus Preview belum terhubung.");
+    }
+    const expected = env.ADMIN_ACCESS_LOG_PASSWORD;
+    const provided = request.headers.get("x-admin-access-password");
+    const digest = (value: string) => createHash("sha256").update(value).digest();
+    const allowCorrection = identity.role === "Admin" && typeof expected === "string" &&
+      expected.length > 0 && !!provided && timingSafeEqual(digest(provided), digest(expected));
+    try {
+      return await previewTraffic(request, database, identity, allowCorrection);
+    } catch {
+      return rejected(503, "Penyimpanan Store Traffic Preview belum siap.");
+    }
   }
   // This branch is for isolated Cloudflare testing. Legacy endpoints may use live stores.
   return rejected(403, "Fitur ini belum tersedia di lingkungan uji.");
