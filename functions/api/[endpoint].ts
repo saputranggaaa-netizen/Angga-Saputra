@@ -1,4 +1,5 @@
 import { previewNirwana } from "../../preview-storage/nirwana";
+import { authenticatePreviewTest, clearPreviewTestCookie, issuePreviewTestCookie, resolvePreviewTestIdentity } from "../_lib/preview-test-auth";
 import { previewEngagement } from "../../preview-storage/engagement";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { previewTraffic } from "../../preview-storage/traffic";
@@ -64,21 +65,27 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     return adaptHandler(request, h1);
   }
 
-  // Feedback verifies personal staff credentials without contacting Sheets.
+  // Synthetic accounts are configured only in this isolated Preview environment.
   if (endpoint === "feedback" && method === "POST" && !url.search) {
-    let action: unknown;
-    try {
-      const body = await request.clone().json() as { action?: unknown } | null;
-      action = body?.action;
-    } catch {
-      return rejected(400, "JSON tidak valid.");
+    const body = await request.clone().json().catch(() => null) as { action?: unknown; salesId?: unknown; password?: unknown } | null;
+    if (!body) return rejected(400, "JSON tidak valid.");
+    if (body.action === "login") {
+      const id = typeof body.salesId === "string" ? body.salesId.trim() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!/^\\d{4,20}$/.test(id) || password.length < 8 || password.length > 128)
+        return rejected(401, "Kredensial akun uji tidak sesuai.");
+      const identity = await authenticatePreviewTest(env as Parameters<typeof authenticatePreviewTest>[0], id, password);
+      if (!identity) return rejected(401, "Kredensial akun uji tidak sesuai.");
+      const response = Response.json({ ok: true, identity: { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } }, { headers: { "Cache-Control": "no-store", "Set-Cookie": await issuePreviewTestCookie(env as Parameters<typeof issuePreviewTestCookie>[0], identity.id) } });
+      return response;
     }
-    if (action === "login" || action === "logout") {
-      return adaptHandler(request, h3);
+    if (body.action === "logout") {
+      return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": clearPreviewTestCookie() } });
     }
   }
 
-  const identity = resolveDashboardIdentity({ headers: { cookie: request.headers.get("Cookie") ?? "" } });
+  const previewIdentity = await resolvePreviewTestIdentity(request, env as Parameters<typeof resolvePreviewTestIdentity>[1]);
+  const identity = previewIdentity || resolveDashboardIdentity({ headers: { cookie: request.headers.get("Cookie") ?? "" } });
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   if (endpoint === "dashboard-session") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
@@ -95,8 +102,8 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     const expected = env.ADMIN_ACCESS_LOG_PASSWORD;
     const provided = request.headers.get("x-admin-access-password");
     const digest = (value: string) => createHash("sha256").update(value).digest();
-    const allowCorrection = identity.role === "Admin" && typeof expected === "string" &&
-      expected.length > 0 && !!provided && timingSafeEqual(digest(provided), digest(expected));
+    const allowCorrection = identity.role === "Admin" && (previewIdentity?.role === "Admin" || (typeof expected === "string" &&
+      expected.length > 0 && !!provided && timingSafeEqual(digest(provided), digest(expected))));
     try {
       if (endpoint === "store-traffic") {
         return await previewTraffic(request, database, identity, allowCorrection);
@@ -116,6 +123,47 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
       return rejected(503, "Penyimpanan operasional Preview belum siap.");
     }
   }
+  if (endpoint === "feedback") {
+    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
+    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
+    const respond = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+    const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
+    if (method === "GET") {
+      const { results } = await database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>();
+      return respond({ feedbacks: results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC" })), identity: publicIdentity });
+    }
+    if (!identity) return rejected(401, "Sesi staff diperlukan.");
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return respond({ error: "Input feedback tidak valid." }, 400);
+    if (method === "POST") {
+      const value = typeof body.text === "string" ? body.text.trim() : "";
+      if (value.length < 5 || value.length > 1500) return respond({ error: "Feedback harus 5–1500 karakter." }, 400);
+      const id = crypto.randomUUID(), createdAt = new Date().toISOString();
+      await database.prepare("INSERT INTO preview_feedback (id, salesId, salesName, text, createdAt) VALUES (?, ?, ?, ?, ?)").bind(id, identity.id, identity.name, value, createdAt).run();
+      return respond({ ok: true, feedback: { id, salesId: identity.id, salesName: identity.name, text: value, createdAt, updatedAt: "", canEdit: true, canDelete: identity.role !== "Staff" } }, 201);
+    }
+    if (method === "PATCH") {
+      const id = typeof body.id === "string" ? body.id : "", value = typeof body.text === "string" ? body.text.trim() : "";
+      if (!/^[a-f0-9-]{36}$/i.test(id) || value.length < 5 || value.length > 1500) return respond({ error: "Input feedback tidak valid." }, 400);
+      const found = await database.prepare("SELECT salesId, updatedAt FROM preview_feedback WHERE id = ?").bind(id).all<any>();
+      const row = found.results[0];
+      if (!row) return respond({ error: "Feedback tidak ditemukan." }, 404);
+      if (row.salesId !== identity.id) return respond({ error: "Anda hanya dapat mengedit feedback sendiri." }, 403);
+      if (String(body.updatedAt || "") !== String(row.updatedAt || "")) return respond({ error: "Feedback berubah. Muat ulang sebelum mengedit." }, 409);
+      const updatedAt = new Date().toISOString();
+      await database.prepare("UPDATE preview_feedback SET text = ?, updatedAt = ? WHERE id = ? AND salesId = ?").bind(value, updatedAt, id, identity.id).run();
+      return respond({ ok: true, feedback: { id, salesId: identity.id, salesName: identity.name, text: value, updatedAt, canEdit: true, canDelete: identity.role !== "Staff" } });
+    }
+    if (method === "DELETE") {
+      if (identity.role !== "Admin" && identity.role !== "PIC") return respond({ error: "Hanya Admin atau PIC yang dapat menghapus feedback." }, 403);
+      const id = typeof body.id === "string" ? body.id : "";
+      if (!/^[a-f0-9-]{36}$/i.test(id)) return respond({ error: "ID feedback tidak valid." }, 400);
+      const deleted = await database.prepare("DELETE FROM preview_feedback WHERE id = ?").bind(id).run();
+      return deleted.meta.changes === 1 ? respond({ ok: true, id }) : respond({ error: "Feedback tidak ditemukan." }, 404);
+    }
+    return respond({ error: "Metode tidak diizinkan." }, 405);
+  }
+
   // This branch is for isolated Cloudflare testing. Legacy endpoints may use live stores.
   return rejected(403, "Fitur ini belum tersedia di lingkungan uji.");
 }
