@@ -30,7 +30,7 @@ async function signature(secret: string, payload: string) {
 }
 async function derive(password: string, salt: string) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromB64url(salt), iterations: 310000 }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: fromB64url(salt), iterations: 100000 }, key, 256);
   return new Uint8Array(bits);
 }
 export async function authenticatePreviewTest(env: Env, id: string, password: string) {
