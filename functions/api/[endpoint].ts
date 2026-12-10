@@ -72,7 +72,7 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     if (body.action === "login") {
       const id = typeof body.salesId === "string" ? body.salesId.trim() : "";
       const password = typeof body.password === "string" ? body.password : "";
-      if (!/^\\d{4,20}$/.test(id) || password.length < 8 || password.length > 128)
+      if (!/^\d{4,20}$/.test(id) || password.length < 8 || password.length > 128)
         return rejected(401, "Kredensial akun uji tidak sesuai.");
       const identity = await authenticatePreviewTest(env as Parameters<typeof authenticatePreviewTest>[0], id, password);
       if (!identity) return rejected(401, "Kredensial akun uji tidak sesuai.");
@@ -205,7 +205,7 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
     const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
     if (method === "GET") {
       const { results } = await database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>();
-      return respond({ feedbacks: results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC" })), identity: publicIdentity });
+      return respond({ feedbacks: results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC" })), identity: publicIdentity });
     }
     if (!identity) return rejected(401, "Sesi staff diperlukan.");
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
