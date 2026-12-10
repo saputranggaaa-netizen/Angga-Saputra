@@ -80,16 +80,27 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     if (!token) return error("Google tidak mengembalikan token akses.", 502);
     stage = "pembacaan Google Sheets";
 
-    const google = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values:batchGetByDataFilter`, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dataFilters: [{ gridRange: { sheetId: tab.sheetId, endColumnIndex: tab.endColumnIndex } }],
+    const spreadsheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
+    const googleHeaders = { Authorization: "Bearer " + token };
+    const metadata = await fetch(spreadsheetUrl + "?fields=sheets(properties(sheetId,title))", {
+      headers: googleHeaders,
+    });
+    let google = metadata;
+    if (metadata.ok) {
+      const workbook = await metadata.json() as { sheets?: { properties?: { sheetId: number; title: string } }[] };
+      const title = workbook.sheets?.find(sheet => sheet.properties?.sheetId === tab.sheetId)?.properties?.title;
+      if (!title) return error("Tab dashboard tidak tersedia.", 502);
+
+      const range = `'${title.replace(/'/g, "''")}'!A:${String.fromCharCode(64 + tab.endColumnIndex)}`;
+      const params = new URLSearchParams({
         majorDimension: "ROWS",
         valueRenderOption: "UNFORMATTED_VALUE",
         dateTimeRenderOption: "FORMATTED_STRING",
-      }),
-    });
+      });
+      google = await fetch(`${spreadsheetUrl}/values/${encodeURIComponent(range)}?${params}`, {
+        headers: googleHeaders,
+      });
+    }
     if (!google.ok) {
       const result = await google.json().catch(() => null) as { error?: { details?: { reason?: string }[] } } | null;
       if (result?.error?.details?.some(item => item.reason === "SERVICE_DISABLED")) {
@@ -100,10 +111,8 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
       }
       return error("Permintaan Google Sheets gagal (" + google.status + ").", 502);
     }
-    const result = await google.json() as { valueRanges?: { valueRange?: { values?: unknown[][] } }[] };
-    const range = result.valueRanges?.[0]?.valueRange;
-    if (!range) return error("Tab dashboard tidak tersedia.", 502);
-    const rows = range.values ?? [];
+    const result = await google.json() as { values?: unknown[][] };
+    const rows = result.values ?? [];
     if (reader.role === "Admin") return Response.json({ rows }, { headers });
 
     // The signed staff ID is authoritative. Never infer ownership from names.
