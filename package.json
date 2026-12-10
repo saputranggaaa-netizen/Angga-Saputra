@@ -40,7 +40,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^5.8.2",
-    "@cloudflare/vite-plugin": "latest",
-    "wrangler": "latest"
+    "@cloudflare/vite-plugin": "^2.0.1",
+    "wrangler": "^4.172.1"
   }
 }
