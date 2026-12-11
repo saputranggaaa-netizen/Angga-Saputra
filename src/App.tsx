@@ -788,7 +788,6 @@ export default function DigiplusOperationalEngine() {
 
   const fetchLiveGoogleSheets = async () => {
     if (!isLoggedIn) return;
-    const isStoreLeader = currentSalesRole === "Admin";
     salesRequest.current?.abort();
     const controller = new AbortController();
     salesRequest.current = controller;
@@ -797,8 +796,8 @@ export default function DigiplusOperationalEngine() {
     try {
       const [salesRows, financingRows, rows] = await Promise.all([
         loadDashboardTab("sales", controller.signal),
-        isStoreLeader ? loadDashboardTab("financing", controller.signal) : [],
-        isStoreLeader || currentSalesId.startsWith("990000") ? loadDashboardTab("targets", controller.signal) : [],
+        loadDashboardTab("financing", controller.signal),
+        loadDashboardTab("targets", controller.signal),
       ]);
       if (controller.signal.aborted) return;
       const parsedTrx: RawTransaction[] = [];
