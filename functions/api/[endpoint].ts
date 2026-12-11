@@ -40,15 +40,6 @@ function resolvePreviewRequestIdentity(request: Request, env: Record<string, unk
     const value = JSON.parse(typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "{}");
     if (value && typeof value === "object" && !Array.isArray(value)) directory = value;
   } catch {}
-  const previewHost = new URL(request.url).hostname;
-  if (previewHost !== "digiplusgrandindonesia.pages.dev" && previewHost.endsWith(".digiplusgrandindonesia.pages.dev")) {
-    directory = {
-      ...directory,
-      "99000001": { name: "TEST STAFF", role: "Staff" },
-      "99000002": { name: "TEST PIC", role: "PIC" },
-      "99000003": { name: "TEST ADMIN", role: "Admin" },
-    };
-  }
   const configuredAdminId = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "22008089";
   const syntheticAdmin = Object.entries(directory).find(([, value]) =>
     !!value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).role === "Admin"
