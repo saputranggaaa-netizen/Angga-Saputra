@@ -1064,7 +1064,7 @@ export default function DigiplusOperationalEngine() {
         if (!response.ok || !result?.admin) throw new Error(result?.error || ("Autentikasi Admin gagal (HTTP " + response.status + ")."));
       }
       const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
-      const detectedName = admin ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || await lookupStaffName(cleanId) || "Staff");
+      const detectedName = admin ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || "Staff");
       localStorage.setItem("digi_ops_user", cleanId);
       localStorage.setItem("digi_ops_name", detectedName);
       const identity = await loadDashboardIdentity();
