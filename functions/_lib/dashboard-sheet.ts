@@ -1,10 +1,12 @@
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const readScope = "https://www.googleapis.com/auth/spreadsheets.readonly";
+// Read-only QF01 source tabs. These IDs are pinned to the existing workbook.
+const PREVIEW_QF01_SHEET_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 const defaultTabs = {
-  sales: { sheetId: 492297312, endColumnIndex: 22 },
-  financing: { sheetId: 1290839389, endColumnIndex: 7 },
-  targets: { sheetId: 1810257634, endColumnIndex: 23 },
-  previousYear: { sheetId: 338768680, endColumnIndex: 15 },
+  sales: { sheetId: 602901290, endColumnIndex: 24 },       // DATABASE A:X
+  financing: { sheetId: 2697970, endColumnIndex: 7 },      // BNPL DATABASE A:G
+  targets: { sheetId: 685849310, endColumnIndex: 25 },     // Pembagian target A:Y
+  previousYear: { sheetId: 1622902661, endColumnIndex: 26 }, // LFL & MTM A:Z
 };
 type Tab = keyof typeof defaultTabs;
 type DashboardReader = { id: string; role: "Admin" | "Staff" | "PIC" };
@@ -72,13 +74,13 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     }
   }
 
-  const sheetId = env.DIGIPLUS_DASHBOARD_SHEET_ID;
+  // The isolated Preview host reads the existing QF01 workbook using the
+  // read-only Google service account. All writes remain routed to Preview D1.
+  const sheetId = PREVIEW_QF01_SHEET_ID;
   const credentials = env.DIGIPLUS_DASHBOARD_READER_JSON;
-  if (typeof sheetId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(sheetId) || typeof credentials !== "string") {
+  if (typeof credentials !== "string") {
     return error("Sumber data dashboard belum dikonfigurasi.", 503);
   }
-
-  // The isolated Preview host is already pinned to this synthetic workbook.
   const tab = defaultTabs[name as Tab];
   let account: { client_email?: unknown; private_key?: unknown } | null;
   try {
@@ -138,7 +140,17 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
       const title = workbook.sheets?.find(sheet => sheet.properties?.sheetId === tab.sheetId)?.properties?.title;
       if (!title) return error("Tab dashboard tidak tersedia.", 502);
 
-      const range = `'${title.replace(/'/g, "''")}'!A:${String.fromCharCode(64 + tab.endColumnIndex)}`;
+      const columnName = (index: number) => {
+        let value = index;
+        let result = "";
+        while (value > 0) {
+          const remainder = (value - 1) % 26;
+          result = String.fromCharCode(65 + remainder) + result;
+          value = Math.floor((value - 1) / 26);
+        }
+        return result;
+      };
+      const range = `'${title.replace(/'/g, "''")}'!A:${columnName(tab.endColumnIndex)}`;
       const params = new URLSearchParams({
         majorDimension: "ROWS",
         valueRenderOption: "UNFORMATTED_VALUE",
@@ -154,7 +166,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
         return error("Google Sheets API belum aktif pada project akun layanan.", 502);
       }
       if (google.status === 403 || google.status === 404) {
-        return error("Google Sheets menolak akses spreadsheet uji (" + google.status + ").", 502);
+        return error("Google Sheets menolak akses workbook QF01 (" + google.status + ").", 502);
       }
       return error("Permintaan Google Sheets gagal (" + google.status + ").", 502);
     }
