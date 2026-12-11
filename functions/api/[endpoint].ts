@@ -4,6 +4,7 @@ import { previewTraffic } from "../../preview-storage/traffic";
 // Cloudflare Pages compatibility bridge. Existing API handlers remain unchanged.
 import { readDashboardSheet } from "../_lib/dashboard-sheet";
 import { adaptHandler } from "../_lib/vercel-adapter";
+import { readGoogleSheetsBatch } from "../_lib/google-readonly";
 import h0 from "../../api/access-log";
 import h1 from "../../api/admin-session";
 import h2 from "../../api/customer-engagement";
@@ -132,11 +133,62 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
 
   if (endpoint === "price-catalog-sheet") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
-    const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
-    if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
-    const { results } = await database.prepare("SELECT sku, product, brand, stockQty, location, updatedAt FROM preview_soh ORDER BY product").all<any>();
-    const products = results.map(row => ({ barcodes: [], stock: Number(row.stockQty), source: "Synthetic Preview", brand: row.brand, article: row.sku, name: row.product, category: row.brand, normal: null, installment12: null, installment24: null, repriced: null, price: null, promo: "", bundling: null, cashBundling: null, location: row.location, updatedAt: row.updatedAt }));
-    return Response.json({ products, stockProducts: products, updatedAt: new Date().toISOString() }, { headers: { "Cache-Control": "private, no-store" } });
+    const workbookId = "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A";
+    const [apple, android, stockRows] = await readGoogleSheetsBatch(env, workbookId, [
+      "'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000",
+    ]);
+    const str = (value: unknown) => String(value ?? "").trim();
+    const amount = (value: unknown) => {
+      const text = str(value).replace(/[^\d.,]/g, "");
+      if (!text) return null;
+      const parsed = Number(text.replace(/[.,](?=\d{3}(?:[.,]|$))/g, "").replace(",", "."));
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+    const stockProducts = new Map<string, any>();
+    const stockByArticle = new Map<string, number>();
+    for (const row of (stockRows || []).slice(2)) {
+      const description = str(row[4]);
+      const match = description.match(/^\s*([^\s]+)\s+\/\s+/);
+      const article = match?.[1]?.trim().toUpperCase() || "";
+      const qtyText = str(row[7]).replace(/,/g, "").trim();
+      if (!qtyText) continue;
+      const qty = Number(qtyText);
+      if (!article || !Number.isFinite(qty)) continue;
+      const brand = str(row[0]), category = str(row[2]).toUpperCase(), subtype = str(row[3]);
+      const name = description.replace(/^\s*[^\s]+\s+\/\s+/, "").trim();
+      if (category !== "DEVICES" || /\b(DEMO|DUMMY|DISPLAY|MOCKUP|SAMPLE|NFS)\b/i.test(name)) continue;
+      stockByArticle.set(article, (stockByArticle.get(article) || 0) + qty);
+      const previous = stockProducts.get(article);
+      const barcode = str(row[5]).replace(/\s+/g, "");
+      const barcodes = [...new Set([...(previous?.barcodes || []), ...(/^\d{8,14}$/.test(barcode) ? [barcode] : [])])];
+      stockProducts.set(article, {
+        source: "Stock", brand: brand || "Unknown", article, name, category: subtype || "Devices",
+        stock: (previous?.stock || 0) + qty, barcodes, normal: null, price: null,
+        installment12: null, installment24: null, promo: "", bundling: null, cashBundling: null,
+        updated: "Google Sheets · Stock Position Report",
+      });
+    }
+    const stock = (article: string) => stockByArticle.has(article.toUpperCase()) ? stockByArticle.get(article.toUpperCase()) : null;
+    const products: any[] = [];
+    for (const [source, rows] of [["Apple", apple], ["Android", android]] as const) {
+      let series = "";
+      for (const row of rows.slice(source === "Apple" ? 5 : 4)) {
+        const article = str(row[1]), name = str(row[2]);
+        if (!article || !name || !/[A-Z]/i.test(article) || !/^[A-Z0-9][A-Z0-9/_-]*$/i.test(article)) {
+          if (source === "Android" && article && !name) series = article;
+          continue;
+        }
+        const category = str(row[3]), brand = source === "Apple" ? "Apple" : str(row[0]) || "Android";
+        products.push({
+          source, brand, article, name, stock: stock(article), category: source === "Apple" ? category : series || category,
+          normal: amount(row[source === "Apple" ? 5 : 4]), price: amount(row[6]), installment12: null,
+          installment24: null, promo: "", bundling: null, cashBundling: null, updated: "Google Sheets · " + source,
+        });
+      }
+    }
+    return Response.json({
+      products, stockProducts: [...stockProducts.values()], sourceId: workbookId, readOnly: true,
+    }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   if (endpoint === "price-catalog-upload") {
@@ -169,8 +221,18 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   }
 
   if (endpoint === "samsung-promos") {
-    if (method !== "GET") return rejected(403, "Publikasi promo dinonaktifkan di Preview.");
-    return Response.json({ promos: [] }, { headers: { "Cache-Control": "private, no-store" } });
+    if (method !== "GET") return rejected(405, "Publikasi promo hanya dapat dilakukan pada penyimpanan uji.");
+    const [rows] = await readGoogleSheetsBatch(
+      env, "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A", ["'Samsung Promo Aktif'!A1:J5000"],
+    );
+    return Response.json({
+      promos: (rows || []).slice(1).map((row: any[]) => ({
+        article: row[0] || "", description: row[1] || "", kind: row[2] || "", name: row[3] || "",
+        period: row[4] || "", mechanism: row[5] || "", combination: row[6] || "", source: row[7] || "",
+        benefit: Number(row[8]) > 0 ? Number(row[8]) : null, benefitCode: row[9] || "",
+      })),
+      readOnly: true,
+    }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   if (endpoint === "access-log") {

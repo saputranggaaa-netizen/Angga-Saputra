@@ -1,0 +1,72 @@
+const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const READ_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+
+type Env = Record<string, unknown>;
+
+function encode(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+function serviceAccount(env: Env): { client_email: string; private_key: string } {
+  const raw = env.DIGIPLUS_DASHBOARD_READER_JSON;
+  if (typeof raw !== "string" || !raw.trim()) throw new Error("Dashboard reader belum dikonfigurasi.");
+  let parsed: any = JSON.parse(raw.trim());
+  if (typeof parsed === "string") parsed = JSON.parse(parsed.trim());
+  if (!parsed || typeof parsed.client_email !== "string" || typeof parsed.private_key !== "string") {
+    throw new Error("Dashboard reader tidak valid.");
+  }
+  return parsed;
+}
+
+async function accessToken(env: Env): Promise<string> {
+  const account = serviceAccount(env);
+  const match = account.private_key.trim().match(/^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/);
+  if (!match) throw new Error("Kunci dashboard reader tidak valid.");
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(atob(match[1].replace(/\s/g, "")), c => c.charCodeAt(0)),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const assertionBody = encode({ alg: "RS256", typ: "JWT" }) + "." + encode({
+    iss: account.client_email, scope: READ_SCOPE, aud: OAUTH_TOKEN_URL, iat: now, exp: now + 300,
+  });
+  const signature = Buffer.from(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(assertionBody),
+  )).toString("base64url");
+  const response = await fetch(OAUTH_TOKEN_URL, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: assertionBody + "." + signature,
+    }),
+  });
+  const result = await response.json().catch(() => null) as { access_token?: string } | null;
+  if (!response.ok || typeof result?.access_token !== "string") {
+    throw new Error("Token read-only Google Sheets gagal.");
+  }
+  return result.access_token;
+}
+
+/** Read one or more ranges from an existing Google workbook. This helper only requests the readonly OAuth scope. */
+export async function readGoogleSheetsBatch(env: Env, spreadsheetId: string, ranges: string[]): Promise<unknown[][][]> {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(spreadsheetId) || !ranges.length || ranges.length > 10) {
+    throw new Error("Sumber Google Sheets tidak valid.");
+  }
+  const token = await accessToken(env);
+  const query = new URLSearchParams();
+  for (const range of ranges) query.append("ranges", range);
+  query.set("valueRenderOption", "UNFORMATTED_VALUE");
+  query.set("dateTimeRenderOption", "FORMATTED_STRING");
+  const response = await fetch(
+    "https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values:batchGet?" + query,
+    { headers: { Authorization: "Bearer " + token } },
+  );
+  const result = await response.json().catch(() => null) as { valueRanges?: { values?: unknown[][] }[] } | null;
+  if (!response.ok || !Array.isArray(result?.valueRanges)) {
+    throw new Error("Pembacaan Google Sheets gagal.");
+  }
+  return result.valueRanges.map(range => Array.isArray(range.values) ? range.values : []);
+}

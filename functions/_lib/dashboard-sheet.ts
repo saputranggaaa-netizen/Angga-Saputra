@@ -6,7 +6,7 @@ const defaultTabs = {
   sales: { sheetId: 602901290, endColumnIndex: 24 },       // DATABASE A:X
   financing: { sheetId: 2697970, endColumnIndex: 7 },      // BNPL DATABASE A:G
   targets: { sheetId: 685849310, endColumnIndex: 25 },     // Pembagian target A:Y
-  previousYear: { sheetId: 1622902661, endColumnIndex: 26 }, // LFL & MTM A:Z
+  previousYear: { sheetId: 1473007559, endColumnIndex: 15 }, // breakdwon MSR A:O (LFL source)
 };
 type Tab = keyof typeof defaultTabs;
 type DashboardReader = { id: string; role: "Admin" | "Staff" | "PIC" };
@@ -23,11 +23,9 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     return error("Tab dashboard tidak diizinkan.", 400);
   }
 
-  if (reader.role !== "Admin" && name !== "sales" && !(reader.id.startsWith("990000") && name === "targets")) {
-    return error("Laporan ini memerlukan akses Store Leader.", 403);
-  }
+  // The original Vercel client loads targets, financing, and LFL for every authenticated role. Only sales rows are scoped below.
 
-  if (reader.id.startsWith("990000")) {
+  if (reader.id.startsWith("990000") && name !== "previousYear") {
     const database = env.DIGIPLUS_PREVIEW_DB as { prepare(sql: string): { bind(...values: unknown[]): { all<T>(): Promise<{ results: T[] }> }; all<T>(): Promise<{ results: T[] }> } } | undefined;
     if (!database || typeof database.prepare !== "function") return error("Database akun uji Preview belum terhubung.", 503);
     try {
@@ -172,7 +170,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     }
     const result = await google.json() as { values?: unknown[][] };
     const rows = result.values ?? [];
-    if (reader.role === "Admin") return Response.json({ rows }, { headers });
+    if (reader.role === "Admin" || name !== "sales") return Response.json({ rows }, { headers });
 
     // The signed staff ID is authoritative. Never infer ownership from names.
     const ownedRows = rows.filter(row => Array.isArray(row) && String(row[1] ?? "").trim() === reader.id)
