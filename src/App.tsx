@@ -13,8 +13,7 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 
-const IS_BRANCH_PREVIEW = typeof window !== "undefined" && window.location.hostname !== "digiplusgrandindonesia.pages.dev" && window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev");
-const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || (IS_BRANCH_PREVIEW ? "99000003" : "22008089");
+const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
 
 async function readApiJson(response: Response, operation: string): Promise<any> {
