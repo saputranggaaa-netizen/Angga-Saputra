@@ -201,9 +201,11 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (typeof database?.prepare !== "function") {
       return rejected(503, "Database operasional khusus Preview belum terhubung.");
     }
-    const expected = env.ADMIN_ACCESS_LOG_PASSWORD;
-    con    // Admin identity here is issued only by the original signed session cookie.
-    const allowCorrection = identity.role === "Admin";  return await previewTraffic(request, database, identity, allowCorrection);
+    // Admin identity is available only through the original signed session cookie.
+    const allowCorrection = identity.role === "Admin";
+    try {
+      if (endpoint === "store-traffic") {
+        return await previewTraffic(request, database, identity, allowCorrection);
       }
       const directory = typeof env.STAFF_DIRECTORY_JSON === "string"
         ? JSON.parse(env.STAFF_DIRECTORY_JSON) as Record<string, unknown>
