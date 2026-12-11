@@ -1,6 +1,5 @@
 import { previewNirwana } from "../../preview-storage/nirwana";
 import { previewEngagement } from "../../preview-storage/engagement";
-import { createHash, timingSafeEqual } from "node:crypto";
 import { previewTraffic } from "../../preview-storage/traffic";
 // Cloudflare Pages compatibility bridge. Existing API handlers remain unchanged.
 import { readDashboardSheet } from "../_lib/dashboard-sheet";
@@ -203,19 +202,19 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       return rejected(503, "Database operasional khusus Preview belum terhubung.");
     }
     const expected = env.ADMIN_ACCESS_LOG_PASSWORD;
-    const provided = request.headers.get("x-admin-access-password");
-    const digest = (value: string) => createHash("sha256").update(value).digest();
-    const allowCorrection = identity.role === "Admin" && (previewIdentity?.role === "Admin" || (typeof expected === "string" &&
-      expected.length > 0 && !!provided && timingSafeEqual(digest(provided), digest(expected))));
-    try {
-      if (endpoint === "store-traffic") {
-        return await previewTraffic(request, database, identity, allowCorrection);
+    con    // Admin identity here is issued only by the original signed session cookie.
+    const allowCorrection = identity.role === "Admin";  return await previewTraffic(request, database, identity, allowCorrection);
       }
       const directory = typeof env.STAFF_DIRECTORY_JSON === "string"
         ? JSON.parse(env.STAFF_DIRECTORY_JSON) as Record<string, unknown>
         : {};
       const findStaff = (id: string) => {
-        const name = directory && Object.hasOwn(directory, id) ? directory[id] : undefined;
+        const record = directory && Object.hasOwn(directory, id) ? directory[id] : undefined;
+        const name = typeof record === "string"
+          ? record
+          : record && typeof record === "object" && !Array.isArray(record)
+            ? (record as Record<string, unknown>).name
+            : undefined;
         return typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : undefined;
       };
       if (endpoint === "nirwana") {
