@@ -172,10 +172,14 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
     const rows = result.values ?? [];
     if (reader.role === "Admin" || name !== "sales") return Response.json({ rows }, { headers });
 
-    // The signed staff ID is authoritative. Never infer ownership from names.
-    const ownedRows = rows.filter(row => Array.isArray(row) && String(row[1] ?? "").trim() === reader.id)
-      .map(row => row.map((cell, index) => reportColumns.has(index) ? cell : null));
-    return Response.json({ rows: ownedRows }, { headers });
+    // Vercel's original client reads the full store sales sheet for every
+    // authenticated role so store metrics, rankings, Whiteboard, and staff
+    // comparisons use the same complete dataset. Keep the Preview API session
+    // protected and return only the columns consumed by the dashboard.
+    const reportRows = rows.map(row => Array.isArray(row)
+      ? row.map((cell, index) => reportColumns.has(index) ? cell : null)
+      : row);
+    return Response.json({ rows: reportRows }, { headers });
   } catch {
     return error("Gagal pada tahap " + stage + ".", 502);
   }
