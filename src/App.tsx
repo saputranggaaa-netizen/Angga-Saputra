@@ -1063,6 +1063,9 @@ export default function DigiplusOperationalEngine() {
         const contentType = response.headers.get("content-type") || "";
         const result = contentType.includes("application/json") ? await response.json() : null;
         if (!response.ok || !result?.admin) throw new Error(result?.error || ("Autentikasi Admin gagal (HTTP " + response.status + ")."));
+      } else {
+        const response = await fetch("/api/admin-session", { method: "DELETE" });
+        if (!response.ok) throw new Error("Sesi Admin sebelumnya belum bisa dibersihkan. Silakan coba masuk kembali.");
       }
       const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
       const detectedName = admin ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || "Staff");
