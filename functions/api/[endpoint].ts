@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { previewNirwana } from "../../preview-storage/nirwana";
 import { previewEngagement } from "../../preview-storage/engagement";
 import { previewTraffic } from "../../preview-storage/traffic";
@@ -256,11 +257,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
   if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
   if (endpoint === "access-log") return adaptHandler(request, h0, previewEnv);
-  if (endpoint === "customer-engagement") return adaptHandler(request, h2, previewEnv);
-  if (endpoint === "feedback") return adaptHandler(request, h3, previewEnv);
-  if (endpoint === "nirwana") return adaptHandler(request, h4, previewEnv);
-  if (endpoint === "store-traffic") return adaptHandler(request, h11, previewEnv);
-  if (endpoint === "price-catalog-upload") return adaptHandler(request, h6, previewEnv);
+  if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") return adaptHandler(request, h6, previewEnv);
   if (endpoint === "samsung-promos") return adaptHandler(request, h10, previewEnv);
 
   if (endpoint === "dashboard-session") {
@@ -463,12 +460,21 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       return rejected(503, "Database operasional khusus Preview belum terhubung.");
     }
     // Admin identity is available only through the original signed session cookie.
-    const allowCorrection = identity.role === "Admin";
+    const suppliedPassword = request.headers.get("x-admin-access-password") || "";
+    const expectedPassword = typeof env.ADMIN_ACCESS_LOG_PASSWORD === "string" ? env.ADMIN_ACCESS_LOG_PASSWORD : "";
+    const actualBytes = Buffer.from(suppliedPassword), expectedBytes = Buffer.from(expectedPassword);
+    const allowCorrection = identity.role === "Admin" && expectedPassword.length >= 12 && actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
     try {
       if (endpoint === "store-traffic") {
+        const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'STORE_TRAFFIC'!A1:G"]);
+        if (method === "POST" && !allowCorrection) {
+          const input = await request.clone().json().catch(() => null) as { date?: unknown } | null;
+          if (input && typeof input.date === "string" && (sourceRows || []).slice(1).some(row => String(row[0] || "") === input.date)) {
+            return rejected(409, "Tanggal sudah diinput. Otorisasi admin diperlukan.");
+          }
+        }
         const testResponse = await previewTraffic(request, database, identity, allowCorrection);
         if (method !== "GET" || !testResponse.ok) return testResponse;
-        const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'STORE_TRAFFIC'!A1:G"]);
         const testBody = await testResponse.json() as { rows?: any[] };
         const byDate = new Map<string, any>();
         for (const row of (sourceRows || []).slice(1)) {
@@ -478,9 +484,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         for (const row of testBody.rows || []) byDate.set(String(row.date), { ...row, source: "Preview test" });
         return Response.json({ ...testBody, rows: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)), readOnlySource: true }, { headers: { "Cache-Control": "private, no-store" } });
       }
-      const directory = typeof env.STAFF_DIRECTORY_JSON === "string"
-        ? JSON.parse(env.STAFF_DIRECTORY_JSON) as Record<string, unknown>
-        : {};
+      const directory = method === "GET" ? {} : await readActivePreviewDirectory(env);
       const findStaff = (id: string) => {
         const record = directory && Object.hasOwn(directory, id) ? directory[id] : undefined;
         const name = typeof record === "string"
