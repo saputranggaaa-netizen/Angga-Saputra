@@ -90,10 +90,21 @@ async function accessToken(env: Env, scope = READ_SCOPE): Promise<string> {
   return result.access_token;
 }
 
-/** Create Google OAuth tokens using Web Crypto for an explicitly selected scope. */
+/** Create Google OAuth tokens with the Cloudflare-compatible Web Crypto signer. */
 export async function googleSheetsAccessToken(env: Env, scope = READ_SCOPE): Promise<string> {
   if (!scope || scope.length > 300) throw new Error("SHEETS_SCOPE_INVALID");
   return accessToken(env, scope);
+}
+
+/** Restrict writes to the existing test copies or the two authorized Production workbooks. */
+export async function googleSheetsWriteToken(env: Env, spreadsheetId: string, kind: "qf01" | "price"): Promise<string> {
+  const previewId = kind === "qf01" ? "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk" : "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ";
+  const previewBinding = kind === "qf01" ? env.DIGIPLUS_PREVIEW_TEST_QF01_ID : env.DIGIPLUS_PREVIEW_TEST_PRICE_ID;
+  const productionId = kind === "qf01" ? "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM" : "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A";
+  const isPreview = spreadsheetId === previewId && previewBinding === previewId;
+  const isProduction = env.DIGIPLUS_PRODUCTION_ENABLED === "true" && spreadsheetId === productionId;
+  if (!isPreview && !isProduction) throw new Error("Google Sheets write target is not allowed for this environment");
+  return accessToken(env, "https://www.googleapis.com/auth/spreadsheets");
 }
 
 /** Read one or more ranges from an existing Google workbook. This helper only requests the readonly OAuth scope. */
