@@ -165,7 +165,7 @@ async function resolvePreviewRequestIdentity(request: Request, env: Record<strin
   const configuredDirectory = readPreviewDirectory(env);
   const adminId = previewAdminId(configuredDirectory, env);
   const cookie = request.headers.get("Cookie") ?? "";
-  const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
+  const sessionIdentity = resolveDashboardIdentity({ headers: { cookie }, env });
   if (sessionIdentity?.role === "Admin") {
     return { id: adminId, name: previewStaffName(configuredDirectory[adminId]) || sessionIdentity.name, role: "Admin" as const };
   }

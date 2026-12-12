@@ -31,10 +31,11 @@ async function sheets(method:string,range:string,body?:any,extra="",env?:any){
 
 const ADMIN_ID=process.env.PREVIEW_ADMIN_SALES_ID||"22008089";
 const COOKIE="digiplus_feedback_session";
-const secret=()=>process.env.ADMIN_SESSION_SECRET||process.env.PRICE_LIST_UPLOAD_ADMIN_KEY||"";
+const configValue=(req:any,name:string):string=>typeof req?.env?.[name]==="string"?req.env[name]:(process.env[name]||"");
+const secret=(req?:any)=>configValue(req,"ADMIN_SESSION_SECRET")||configValue(req,"PRICE_LIST_UPLOAD_ADMIN_KEY");
 // Keep this serverless handler self-contained for Node ESM runtime.
 function validSession(req:any){
- const k=secret();if(k.length<20)return false;
+ const k=secret(req);if(k.length<20)return false;
  const raw=String(req.headers.cookie||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("digiplus_admin_session="))?.slice("digiplus_admin_session=".length)||"";
  const [payload,sig,...extra]=raw.split(".");
  if(!payload||!sig||extra.length||!safe(sig,createHmac("sha256",k).update(payload).digest("base64url")))return false;
