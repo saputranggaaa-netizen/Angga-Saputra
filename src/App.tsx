@@ -978,7 +978,7 @@ export default function DigiplusOperationalEngine() {
         };
       });
       setStaffDailyTargets(dailyTargets);
-      if(isStoreLeader && parsedTrx.length===0)throw new Error("DATABASE tidak menghasilkan transaksi valid. Periksa format tanggal, invoice, nominal dan kolom staff.");
+      if(currentSalesRole === "Admin" && parsedTrx.length===0)throw new Error("DATABASE tidak menghasilkan transaksi valid. Periksa format tanggal, invoice, nominal dan kolom staff.");
       setTransactions(parsedTrx);
       setBnplRecords(parsedBnpl);
 
