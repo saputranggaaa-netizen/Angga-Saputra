@@ -134,8 +134,8 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (endpoint === "price-catalog-sheet") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
     const workbookId = "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A";
-    const [apple, android, stockRows] = await readGoogleSheetsBatch(env, workbookId, [
-      "'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000",
+    const [apple, android, stockRows, stockOnHandRows] = await readGoogleSheetsBatch(env, workbookId, [
+      "'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000", "'Stock on Hand'!A1:F5000",
     ]);
     const str = (value: unknown) => String(value ?? "").trim();
     const amount = (value: unknown) => {
@@ -168,7 +168,15 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         updated: "Google Sheets · Stock Position Report",
       });
     }
-    const stock = (article: string) => stockByArticle.has(article.toUpperCase()) ? stockByArticle.get(article.toUpperCase()) : null;
+    const stockOnHandByArticle = new Map<string, number>();
+    for (const row of (stockOnHandRows || []).slice(1)) {
+      const article = str(row[3]).toUpperCase();
+      const quantity = Number(String(row[5] ?? "").replace(/,/g, "").trim());
+      if (article && Number.isFinite(quantity)) stockOnHandByArticle.set(article, quantity);
+    }
+    const stock = (article: string) => stockOnHandByArticle.has(article.toUpperCase())
+      ? stockOnHandByArticle.get(article.toUpperCase())
+      : stockByArticle.has(article.toUpperCase()) ? stockByArticle.get(article.toUpperCase()) : null;
     const products: any[] = [];
     for (const [source, rows] of [["Apple", apple], ["Android", android]] as const) {
       let series = "";
@@ -194,7 +202,11 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (endpoint === "price-catalog-upload") {
     const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
     if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
-    if (url.searchParams.get("inventory") !== "1") return Response.json({ history: [], warning: "Upload spreadsheet dinonaktifkan di Preview." }, { headers: { "Cache-Control": "private, no-store" } });
+    if (url.searchParams.get("inventory") !== "1") {
+      const [historyRows] = await readGoogleSheetsBatch(env, "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A", ["'UPLOAD_HISTORY'!A1:F"]);
+      const history = (historyRows || []).slice(1).filter((row: any[]) => row[0]).map((row: any[]) => ({ at: row[0], category: row[1], filename: row[2], rows: Number(row[3]) || 0, status: row[4], source: row[5] })).reverse().slice(0, 100);
+      return Response.json({ history, readOnlySource: true }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (method === "GET") {
       const { results } = await database.prepare("SELECT kind, article, value FROM preview_inventory_settings ORDER BY kind, article").all<any>();
       const mapping:Record<string,string>={}, incoming:Record<string,number>={};
@@ -240,8 +252,24 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
     if (method === "GET") {
       if (identity.role !== "Admin") return rejected(403, "Access Log hanya untuk Admin.");
-      const { results } = await database.prepare("SELECT * FROM preview_access_log ORDER BY createdAt DESC LIMIT 500").all();
-      return Response.json({ rows: results }, { headers: { "Cache-Control": "private, no-store" } });
+      const [sourceRows, activitySourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", [
+        "'STAFF ACCESS LOG'!A1:G", "'STAFF ACTIVITY'!A1:G",
+      ]);
+      const { results } = await database.prepare("SELECT * FROM preview_access_log ORDER BY createdAt DESC LIMIT 500").all<any>();
+      const accessHeader = ["Timestamp", "Tanggal", "Waktu WIB", "Sales ID", "Nama Sales", "Lokasi", "Status Lokasi"];
+      const activityHeader = ["Timestamp", "Session ID", "Sales ID", "Nama Sales", "Event", "Active Seconds", "Tab Status"];
+      const originalRows = (sourceRows || []).slice(1).filter((row: unknown[]) => row[0]).slice(-1000);
+      const testRows = (results || []).map((row: any) => {
+        const date = new Date(String(row.createdAt || ""));
+        const day = Number.isNaN(date.valueOf()) ? "" : new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jakarta" }).format(date);
+        const time = Number.isNaN(date.valueOf()) ? "" : new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Jakarta" }).format(date).replace(/\./g, ":");
+        return [row.createdAt, day, time, row.salesId, row.salesName, "Preview", row.action];
+      });
+      return Response.json({
+        rows: [accessHeader, ...originalRows, ...testRows],
+        activityRows: [activityHeader, ...(activitySourceRows || []).slice(1).filter((row: unknown[]) => row[0]).slice(-3000)],
+        readOnlySource: true,
+      }, { headers: { "Cache-Control": "private, no-store" } });
     }
     if (method !== "POST") return rejected(405, "Metode tidak diizinkan.");
     const body = await request.json().catch(() => null) as { salesId?: unknown; salesName?: unknown } | null;
@@ -261,7 +289,17 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     const allowCorrection = identity.role === "Admin";
     try {
       if (endpoint === "store-traffic") {
-        return await previewTraffic(request, database, identity, allowCorrection);
+        const testResponse = await previewTraffic(request, database, identity, allowCorrection);
+        if (method !== "GET" || !testResponse.ok) return testResponse;
+        const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'STORE_TRAFFIC'!A1:G"]);
+        const testBody = await testResponse.json() as { rows?: any[] };
+        const byDate = new Map<string, any>();
+        for (const row of (sourceRows || []).slice(1)) {
+          const date = String(row[0] || "");
+          if (/^\d{4}-\d{2}-\d{2}$/.test(date)) byDate.set(date, { date, traffic: Number(row[2]) || 0, notes: String(row[3] || ""), createdBy: String(row[5] || ""), source: "QF01" });
+        }
+        for (const row of testBody.rows || []) byDate.set(String(row.date), { ...row, source: "Preview test" });
+        return Response.json({ ...testBody, rows: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)), readOnlySource: true }, { headers: { "Cache-Control": "private, no-store" } });
       }
       const directory = typeof env.STAFF_DIRECTORY_JSON === "string"
         ? JSON.parse(env.STAFF_DIRECTORY_JSON) as Record<string, unknown>
@@ -276,9 +314,27 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         return typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : undefined;
       };
       if (endpoint === "nirwana") {
-        return await previewNirwana(request, database, identity, findStaff);
+        const testResponse = await previewNirwana(request, database, identity, findStaff);
+        if (method !== "GET" || !testResponse.ok) return testResponse;
+        const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'NIRWANA_TRACKING'!A1:N"]);
+        const testBody = await testResponse.json() as { rows?: any[] };
+        const original = (sourceRows || []).slice(1).map((row: any[], index: number) => ({
+          id: index + 2, date: String(row[0] || ""), salesId: String(row[1] || ""), salesName: String(row[2] || ""),
+          features: [3, 4, 5, 6, 7].map((column) => String(row[column] || "").toUpperCase() === "TRUE"),
+          status: String(row[8] || ""), notes: String(row[9] || ""), createdAt: String(row[10] || ""), readOnly: true,
+        })).filter((row: any) => /^\d{4}-\d{2}-\d{2}$/.test(row.date));
+        return Response.json({ ...testBody, rows: [...(testBody.rows || []), ...original], readOnlySource: true }, { headers: { "Cache-Control": "private, no-store" } });
       }
-      return await previewEngagement(request, database, identity, findStaff, allowCorrection);
+      const testResponse = await previewEngagement(request, database, identity, findStaff, allowCorrection);
+      if (method !== "GET" || !testResponse.ok) return testResponse;
+      const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'CUSTOMER ENGAGEMENT'!A1:J"]);
+      const testBody = await testResponse.json() as { rows?: any[] };
+      const original = (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[8] !== "Deleted").map((row: any[]) => ({
+        id: String(row[0]), date: String(row[1] || ""), salesId: String(row[2] || ""), salesName: String(row[3] || ""),
+        category: String(row[4] || ""), qty: Number(row[5]) || 0, enteredBy: String(row[6] || ""),
+        createdAt: String(row[7] || ""), status: String(row[8] || "Active"), updatedAt: String(row[9] || ""), readOnly: true,
+      }));
+      return Response.json({ ...testBody, rows: [...(testBody.rows || []), ...original], readOnlySource: true }, { headers: { "Cache-Control": "private, no-store" } });
     } catch {
       return rejected(503, "Penyimpanan operasional Preview belum siap.");
     }
@@ -289,8 +345,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     const respond = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
     const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
     if (method === "GET") {
+      const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"]);
       const { results } = await database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>();
-      return respond({ feedbacks: results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC" })), identity: publicIdentity });
+      const testFeedbacks = results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC", source: "Preview test" }));
+      const originalFeedbacks = (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[6] !== "Deleted").map((row: any[]) => {
+        const name = String(row[2] || "Staff").trim() || "Staff";
+        return { id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" };
+      });
+      return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true });
     }
     if (!identity) return rejected(401, "Sesi staff diperlukan.");
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
