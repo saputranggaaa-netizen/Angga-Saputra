@@ -41,12 +41,9 @@ function readPreviewDirectory(env: Record<string, unknown>): Record<string, unkn
     return value && typeof value === "object" && !Array.isArray(value) ? value : {};
   } catch { return {}; }
 }
-function previewAdminId(directory: Record<string, unknown>, env: Record<string, unknown>): string {
-  const syntheticAdmin = Object.entries(directory).find(([, value]) =>
-    !!value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).role === "Admin"
-  );
+function previewAdminId(_directory: Record<string, unknown>, env: Record<string, unknown>): string {
   const configured = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "";
-  return syntheticAdmin?.[0] || configured || "22008089";
+  return configured || "22008089";
 }
 function previewStaffName(value: unknown): string {
   if (typeof value === "string") return value.trim();
@@ -55,6 +52,36 @@ function previewStaffName(value: unknown): string {
     return typeof name === "string" ? name.trim() : "";
   }
   return "";
+}
+
+const QF01_PREVIEW_DIRECTORY_SOURCE = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
+let activeDirectoryCache: { expiresAt: number; value: Record<string, unknown> } | null = null;
+
+async function readActivePreviewDirectory(env: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (activeDirectoryCache && activeDirectoryCache.expiresAt > Date.now()) return activeDirectoryCache.value;
+  try {
+    const [rows] = await readGoogleSheetsBatch(env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E"]);
+    const period = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date()).toLocaleLowerCase("id-ID");
+    const picIds = new Set(String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean));
+    const directory: Record<string, unknown> = {};
+    for (const row of rows) {
+      const rowPeriod = String(row?.[0] ?? "").trim().toLocaleLowerCase("id-ID");
+      const id = String(row?.[1] ?? "").trim().replace(/\\.0$/, "");
+      const name = String(row?.[2] ?? "").trim();
+      const position = String(row?.[3] ?? "").trim();
+      if (rowPeriod !== period || !/^[0-9]{4,20}$/.test(id) || !name) continue;
+      const isPic = picIds.has(id) || /\\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\\b/i.test(position);
+      directory[id] = { name, role: isPic ? "PIC" : "Staff" };
+    }
+    if (!Object.keys(directory).length) throw new Error("Tidak ada staff aktif pada periode berjalan.");
+    activeDirectoryCache = { expiresAt: Date.now() + 60_000, value: directory };
+    return directory;
+  } catch (error) {
+    if (activeDirectoryCache) return activeDirectoryCache.value;
+    const configured = readPreviewDirectory(env);
+    if (Object.keys(configured).length) return configured;
+    throw error;
+  }
 }
 function previewStaffRole(id: string, entry: unknown, env: Record<string, unknown>): "Staff" | "PIC" | null {
   const role = entry && typeof entry === "object" && !Array.isArray(entry)
@@ -104,14 +131,15 @@ async function verifyStaffSession(request: Request, env: Record<string, unknown>
   } catch { return null; }
 }
 async function resolvePreviewRequestIdentity(request: Request, env: Record<string, unknown>) {
-  const directory = readPreviewDirectory(env);
-  const adminId = previewAdminId(directory, env);
+  const configuredDirectory = readPreviewDirectory(env);
+  const adminId = previewAdminId(configuredDirectory, env);
   const cookie = request.headers.get("Cookie") ?? "";
   const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
   if (sessionIdentity?.role === "Admin") {
-    return { id: adminId, name: previewStaffName(directory[adminId]) || sessionIdentity.name, role: "Admin" as const };
+    return { id: adminId, name: previewStaffName(configuredDirectory[adminId]) || sessionIdentity.name, role: "Admin" as const };
   }
   if (sessionIdentity) return sessionIdentity;
+  const directory = await readActivePreviewDirectory(env);
   return verifyStaffSession(request, env, directory, adminId);
 }
 async function verifyPreviewStaffPassword(password: string, verifier: string): Promise<boolean> {
@@ -172,8 +200,10 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     const password = typeof body?.password === "string" ? body.password : "";
     const verifier = typeof env.DIGIPLUS_STAFF_GENERAL_PASSWORD_VERIFIER === "string" ? env.DIGIPLUS_STAFF_GENERAL_PASSWORD_VERIFIER : "";
     if (!verifier) return rejected(503, "Autentikasi Staff Preview belum dikonfigurasi.");
-    const directory = readPreviewDirectory(env);
-    const adminId = previewAdminId(directory, env);
+    let directory: Record<string, unknown>;
+    try { directory = await readActivePreviewDirectory(env); }
+    catch { return rejected(503, "Direktori staff QF01 tidak dapat dibaca."); }
+    const adminId = previewAdminId(readPreviewDirectory(env), env);
     const entry = directory[id];
     const name = previewStaffName(entry);
     const role = previewStaffRole(id, entry, env);
