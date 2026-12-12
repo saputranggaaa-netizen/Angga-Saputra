@@ -129,8 +129,13 @@ async function hmacSignature(payload: string, secret: string): Promise<string> {
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return base64UrlEncode(new Uint8Array(signature));
 }
+function previewStaffSessionSecret(env: Record<string, unknown>): string {
+  const secret = typeof env.DIGIPLUS_PREVIEW_STAFF_SESSION_SECRET === "string"
+    ? env.DIGIPLUS_PREVIEW_STAFF_SESSION_SECRET : "";
+  return secret.length >= 32 ? secret : "";
+}
 async function verifyStaffSession(request: Request, env: Record<string, unknown>, directory: Record<string, unknown>, adminId: string) {
-  const secret = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
+  const secret = previewStaffSessionSecret(env);
   if (secret.length < 20) return null;
   const cookieHeader = request.headers.get("Cookie") ?? "";
   const raw = cookieHeader.split(";").map(x => x.trim()).find(x => x.startsWith("digiplus_preview_staff_session="))?.slice("digiplus_preview_staff_session=".length) || "";
@@ -178,8 +183,8 @@ async function verifyPreviewStaffPassword(password: string, verifier: string): P
   return mismatch === 0;
 }
 async function issuePreviewStaffSession(id: string, env: Record<string, unknown>): Promise<string> {
-  const secret = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
-  if (secret.length < 20) throw new Error("Sesi Preview belum dikonfigurasi.");
+  const secret = previewStaffSessionSecret(env);
+  if (secret.length < 32) throw new Error("Kunci tanda tangan sesi Staff Preview belum dikonfigurasi.");
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ kind: "preview-staff-v1", id, exp: Date.now() + 8 * 60 * 60 * 1000 })));
   return payload + "." + await hmacSignature(payload, secret);
 }
