@@ -1,0 +1,22 @@
+import React,{useRef,useState} from "react";
+import {UploadCloud,FolderOpen,FileSpreadsheet,FileText,Image as ImageIcon,X,Loader2,ShieldCheck} from "lucide-react";
+type Props={isDark:boolean;busy:boolean;accept:string;title:string;hint:string;files:File[];onFiles:(files:File[])=>void;onRemove?:(index:number)=>void;multiple?:boolean;compact?:boolean};
+const sizeLabel=(bytes:number)=>bytes>=1048576?(bytes/1048576).toFixed(2)+" MB":Math.max(1,Math.round(bytes/1024))+" KB";
+export default function SmartFileUpload({isDark,busy,accept,title,hint,files,onFiles,onRemove,multiple=false,compact=false}:Props){
+ const input=useRef<HTMLInputElement>(null),depth=useRef(0);const [drag,setDrag]=useState(false),[selectionError,setSelectionError]=useState("");
+ const choose=(incoming:File[])=>{if(busy||!incoming.length)return;const allowed=accept.toLowerCase().split(",").map(s=>s.trim());if((!multiple&&incoming.length!==1)||incoming.some(f=>!allowed.some(ext=>f.name.toLowerCase().endsWith(ext)))){setSelectionError(!multiple&&incoming.length!==1?"Pilih satu file saja.":"Format file tidak sesuai. "+hint);return}setSelectionError("");onFiles(incoming)};
+ const surface=isDark?"bg-slate-800/45 border-slate-600 text-slate-100":"bg-slate-50 border-slate-300 text-slate-900",muted=isDark?"text-slate-400":"text-slate-500";
+ return <div className="space-y-2">
+  <input ref={input} type="file" accept={accept} multiple={multiple} disabled={busy} className="hidden" aria-label={title} onChange={e=>{choose(Array.from(e.currentTarget.files||[]));e.currentTarget.value=""}}/>
+  <div onDragEnter={e=>{e.preventDefault();if(!busy){depth.current++;setDrag(true)}}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect=busy?"none":"copy"}} onDragLeave={e=>{e.preventDefault();depth.current=Math.max(0,depth.current-1);if(!depth.current)setDrag(false)}} onDrop={e=>{e.preventDefault();depth.current=0;setDrag(false);choose(Array.from(e.dataTransfer.files))}} className={"rounded-2xl border-2 border-dashed transition-colors "+surface+" "+(drag&&!busy?"!border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/10":"")+" "+(compact?"p-3 sm:p-4":"p-4 sm:p-6")}>
+   <div className={compact?"flex flex-col gap-3 sm:flex-row sm:items-center":"flex flex-col items-center gap-3 text-center"}>
+    <div className={"flex shrink-0 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-500 "+(compact?"h-11 w-11":"h-14 w-14")}>{busy?<Loader2 size={24} className="motion-safe:animate-spin"/>:<UploadCloud size={compact?22:28}/>}</div>
+    <div className={compact?"flex-1 min-w-0":"min-w-0"}><p className="text-sm font-semibold">{title}</p><p className={"mt-1 text-xs "+muted}>{drag?"Lepaskan file di sini":"Drag & drop atau pilih dari perangkat"}</p><p className={"mt-1 text-[11px] "+muted}>{hint}</p></div>
+    <button type="button" disabled={busy} onClick={()=>input.current?.click()} className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto">{busy?<Loader2 size={16} className="motion-safe:animate-spin"/>:<FolderOpen size={17}/>} {busy?"Memproses…":files.length?"Ganti file":"Pilih file"}</button>
+   </div>
+  </div>
+  {selectionError&&<p role="alert" className="text-xs text-rose-500">{selectionError}</p>}
+  {files.map((file,i)=>{const ext=file.name.split(".").pop()?.toUpperCase()||"FILE";const Icon=ext==="PDF"?FileText:["JPG","JPEG","PNG"].includes(ext)?ImageIcon:FileSpreadsheet;return <div key={file.name+"-"+file.lastModified+"-"+i} className={"flex min-w-0 items-center gap-3 rounded-xl border p-3 "+surface}><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500"><Icon size={20}/></div><div className="min-w-0 flex-1"><p className="break-all text-xs font-semibold sm:text-sm">{file.name}</p><p className={"mt-1 text-[11px] "+muted}>{ext} · {sizeLabel(file.size)}</p></div>{onRemove&&!busy&&<button type="button" onClick={()=>{setSelectionError("");onRemove(i)}} aria-label={"Lepas "+file.name} title="Lepas file terpilih (tidak menghapus data)" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-slate-400/15 focus-visible:ring-2 focus-visible:ring-blue-500"><X size={18}/></button>}</div>})}
+  <p className={"flex items-center gap-1.5 text-[11px] "+muted}><ShieldCheck size={13}/> Periksa file sebelum konfirmasi penyimpanan</p>
+ </div>;
+}
