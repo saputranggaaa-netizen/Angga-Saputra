@@ -28,7 +28,7 @@ export default async function handler(req:any,res:any){
    const rows=(d.values||[]).map((v:any[])=>({batch:v[0],at:v[1],filename:v[2],type:v[3],article:v[4],name:v[5],brand:v[6],category:v[7],price:v[8]===""?null:Number(v[8]),qty:v[9]===""?null:Number(v[9]),promo:v[10],from:v[11],until:v[12],status:v[14]}));
    return res.status(200).json({rows});
   }
-  if(!req.env?.ADMIN_ACCESS_LOG_PASSWORD||process.env.ADMIN_ACCESS_LOG_PASSWORD||!safe(req.headers["x-admin-access-password"],req.env?.ADMIN_ACCESS_LOG_PASSWORD||process.env.ADMIN_ACCESS_LOG_PASSWORD))return res.status(403).json({error:"Password Store Leader Admin tidak valid"});
+  const adminPassword=req.env?.ADMIN_ACCESS_LOG_PASSWORD||process.env.ADMIN_ACCESS_LOG_PASSWORD||"";if(!adminPassword||!safe(req.headers["x-admin-access-password"],adminPassword))return res.status(403).json({error:"Password Store Leader Admin tidak valid"});
   const {filename,type,rows,uploadedBy}=req.body||{};
   if(!/\.(xlsx|xls|csv|pdf)$/i.test(String(filename||""))||!["Apple","Android","SOH","Promo"].includes(type)||!Array.isArray(rows)||rows.length<1||rows.length>2000)return res.status(400).json({error:"File, jenis, atau jumlah baris tidak valid (maks 2000)"});
   if(JSON.stringify(req.body).length>2_500_000)return res.status(413).json({error:"Data terlalu besar"});
