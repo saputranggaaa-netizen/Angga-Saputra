@@ -112,11 +112,11 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
   if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
-  if (endpoint === "access-log" && method === "POST") return adaptHandler(request, h0, previewEnv);
-  if (endpoint === "customer-engagement" && method !== "GET") return adaptHandler(request, h2, previewEnv);
-  if (endpoint === "feedback" && ["POST", "PATCH", "DELETE"].includes(method)) return adaptHandler(request, h3, previewEnv);
-  if (endpoint === "nirwana" && method !== "GET") return adaptHandler(request, h4, previewEnv);
-  if (endpoint === "store-traffic" && method !== "GET") return adaptHandler(request, h11, previewEnv);
+  if (endpoint === "access-log") return adaptHandler(request, h0, previewEnv);
+  if (endpoint === "customer-engagement") return adaptHandler(request, h2, previewEnv);
+  if (endpoint === "feedback") return adaptHandler(request, h3, previewEnv);
+  if (endpoint === "nirwana") return adaptHandler(request, h4, previewEnv);
+  if (endpoint === "store-traffic") return adaptHandler(request, h11, previewEnv);
   if (endpoint === "price-catalog-upload") return adaptHandler(request, h6, previewEnv);
   if (endpoint === "samsung-promos") return adaptHandler(request, h10, previewEnv);
 
@@ -145,9 +145,15 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (endpoint === "price-catalog-sheet") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
     const workbookId = "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A";
-    const [apple, android, stockRows, stockOnHandRows] = await readGoogleSheetsBatch(env, workbookId, [
-      "'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000", "'Stock on Hand'!A1:F5000",
-    ]);
+    const testWorkbookId = "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ";
+    const ranges = ["'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000", "'Stock on Hand'!A1:F5000"];
+    const [apple, android, stockRows, stockOnHandRows] = await readGoogleSheetsBatch(env, workbookId, ranges);
+    const [testApple, testAndroid, testStockRows, testStockOnHandRows] = await readGoogleSheetsBatch(env, testWorkbookId, ranges);
+    // Use test-copy tables after a Preview upload; until then, keep the original read-only catalog visible.
+    const appleData = (testApple || []).length > 5 ? testApple : apple;
+    const androidData = (testAndroid || []).length > 4 ? testAndroid : android;
+    const inventoryRows = (testStockRows || []).length > 2 ? testStockRows : stockRows;
+    const sohRows = (testStockOnHandRows || []).length > 1 ? testStockOnHandRows : stockOnHandRows;
     const str = (value: unknown) => String(value ?? "").trim();
     const amount = (value: unknown) => {
       const text = str(value).replace(/[^\d.,]/g, "");
@@ -157,7 +163,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     };
     const stockProducts = new Map<string, any>();
     const stockByArticle = new Map<string, number>();
-    for (const row of (stockRows || []).slice(2)) {
+    for (const row of (inventoryRows || []).slice(2)) {
       const description = str(row[4]);
       const match = description.match(/^\s*([^\s]+)\s+\/\s+/);
       const article = match?.[1]?.trim().toUpperCase() || "";
@@ -180,7 +186,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       });
     }
     const stockOnHandByArticle = new Map<string, number>();
-    for (const row of (stockOnHandRows || []).slice(1)) {
+    for (const row of (sohRows || []).slice(1)) {
       const article = str(row[3]).toUpperCase();
       const quantity = Number(String(row[5] ?? "").replace(/,/g, "").trim());
       if (article && Number.isFinite(quantity)) stockOnHandByArticle.set(article, quantity);
@@ -189,7 +195,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       ? stockOnHandByArticle.get(article.toUpperCase())
       : stockByArticle.has(article.toUpperCase()) ? stockByArticle.get(article.toUpperCase()) : null;
     const products: any[] = [];
-    for (const [source, rows] of [["Apple", apple], ["Android", android]] as const) {
+    for (const [source, rows] of [["Apple", appleData], ["Android", androidData]] as const {
       let series = "";
       for (const row of rows.slice(source === "Apple" ? 5 : 4)) {
         const article = str(row[1]), name = str(row[2]);
