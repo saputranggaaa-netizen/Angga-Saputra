@@ -1391,7 +1391,9 @@ export default function DigiplusOperationalEngine() {
       if(brand==="TELKOMSEL"||p.includes("TELKOMSEL")||p.includes("TSEL")||(type==="PROVIDER"&&p.includes("HALO")))return "telkomsel";
       if(brand==="INDOSAT"||p.includes("INDOSAT")||p.includes("IM3"))return "indosat";
       if(brand==="XXL"||brand==="XL"||(type==="PROVIDER"&&(p.includes("MYPRIO")||p.includes("AXIATA")||p.startsWith("XL "))))return "xl";
-      const appleDevice=classifyAppleDeviceForReports(t);
+      // QF01 categorizes genuine Apple AirPods as ACCESSORIES. Whiteboard has its own AirPods row.
+      const isAppleAirPods=(brand.trim()==="APPLE"||(t.brandName||"").toUpperCase().trim()==="APPLE")&&type.trim()==="AIRPODS"&&group.trim()==="ACCESSORIES";
+      const appleDevice=classifyAppleDeviceForReports(isAppleAirPods?{...t,groupCategory:"DEVICES"}:t);
       if(appleDevice)return ({iPhone:"iphone",iPad:"ipad",MacBook:"macbook","Apple Watch":"applewatch",AirPods:"airpods"} as const)[appleDevice];
       if(group.includes("VAS")||group.includes("SERVICE"))return "vas";
       if(group.includes("ACCESSOR")||["CASE","GLASS","CABLE","ADAPTER","CHARGER"].some(k=>p.includes(k)))return "accessories";
