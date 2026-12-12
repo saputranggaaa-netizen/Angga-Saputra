@@ -90,6 +90,12 @@ async function accessToken(env: Env, scope = READ_SCOPE): Promise<string> {
   return result.access_token;
 }
 
+/** Create Google OAuth tokens using Web Crypto for an explicitly selected scope. */
+export async function googleSheetsAccessToken(env: Env, scope = READ_SCOPE): Promise<string> {
+  if (!scope || scope.length > 300) throw new Error("SHEETS_SCOPE_INVALID");
+  return accessToken(env, scope);
+}
+
 /** Read one or more ranges from an existing Google workbook. This helper only requests the readonly OAuth scope. */
 export async function readGoogleSheetsBatch(
   env: Env, spreadsheetId: string, ranges: string[],
