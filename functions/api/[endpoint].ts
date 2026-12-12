@@ -66,11 +66,11 @@ async function readActivePreviewDirectory(env: Record<string, unknown>): Promise
     const directory: Record<string, unknown> = {};
     for (const row of rows) {
       const rowPeriod = String(row?.[0] ?? "").trim().toLocaleLowerCase("id-ID");
-      const id = String(row?.[1] ?? "").trim().replace(/\\.0$/, "");
+      const id = String(row?.[1] ?? "").trim().replace(/\.0$/, "");
       const name = String(row?.[2] ?? "").trim();
       const position = String(row?.[3] ?? "").trim();
       if (rowPeriod !== period || !/^[0-9]{4,20}$/.test(id) || !name) continue;
-      const isPic = picIds.has(id) || /\\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\\b/i.test(position);
+      const isPic = picIds.has(id) || /\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\\b/i.test(position);
       directory[id] = { name, role: isPic ? "PIC" : "Staff" };
     }
     if (!Object.keys(directory).length) throw new Error("Tidak ada staff aktif pada periode berjalan.");
