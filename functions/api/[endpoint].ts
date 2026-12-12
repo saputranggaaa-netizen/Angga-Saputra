@@ -285,11 +285,28 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return Response.json({ rows: result.results }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
+  if (endpoint === "admin-session" && url.searchParams.get("accessoriesScan") === "1") {
+    if (method !== "GET") return rejected(405, "Read-only endpoint");
+    const [rows] = await readGoogleSheetsBatch(env, "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A", ["'Stock Position Report'!A1:J"]);
+    const reportDate = String(rows[0]?.[4] || "").trim();
+    const products = rows.slice(2).filter(row => String(row[2] || "").trim().toUpperCase() === "ACCESSORIES").map(row => {
+      const raw = String(row[4] || "");
+      const split = raw.indexOf(" / ");
+      const article = split >= 0 ? raw.slice(0, split).trim() : raw.trim();
+      const name = split >= 0 ? raw.slice(split + 3).trim() : raw;
+      const barcode = String(row[5] ?? "").trim();
+      const price = Number(String(row[6] ?? "0").replace(/,/g, ""));
+      const qty = Number(String(row[7] ?? "0").replace(/,/g, ""));
+      return {brand:String(row[0]||""),category:String(row[2]||""),subcategory:String(row[3]||""),article,name,barcode,price:Number.isFinite(price)?price:0,qty:Number.isFinite(qty)?qty:0,demo:/\bDEMO\b/i.test(name)||/\bDEMO\b/i.test(String(row[2]||""))};
+    }).filter(p => p.barcode && p.article);
+    return Response.json({ products, reportDate, syncedAt: new Date().toISOString(), source: "Stock Position Report", readOnly: true }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
   if (endpoint === "price-catalog-sheet") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
     const workbookId = "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A";
     const testWorkbookId = "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ";
-    const ranges = ["'Apple'!A1:N5000", "'Android'!A1:L5000", "'Stock Position Report'!A1:J5000", "'Stock on Hand'!A1:F5000"];
+    const ranges = ["'Apple'!A1:N", "'Android'!A1:L", "'Stock Position Report'!A1:J", "'Stock on Hand'!A1:F"];
     const [apple, android, stockRows, stockOnHandRows] = await readGoogleSheetsBatch(env, workbookId, ranges);
     const [testApple, testAndroid, testStockRows, testStockOnHandRows] = await readGoogleSheetsBatch(env, testWorkbookId, ranges);
     // Use test-copy tables after a Preview upload; until then, keep the original read-only catalog visible.
