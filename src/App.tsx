@@ -1001,6 +1001,7 @@ export default function DigiplusOperationalEngine() {
   useEffect(() => {
     setIsMounted(true);
     applyTheme(localStorage.getItem("digi_ops_theme") === "light" ? "light" : "dark");
+    if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) return;
     const nativeFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const inputUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -1064,6 +1065,12 @@ export default function DigiplusOperationalEngine() {
       } else {
         const response = await fetch("/api/admin-session", { method: "DELETE" });
         if (!response.ok) throw new Error("Sesi Admin sebelumnya belum bisa dibersihkan. Silakan coba masuk kembali.");
+        if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
+          const staffResponse = await fetch("/api/dashboard-session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ salesId: cleanId, password: passwordInput }) });
+          const contentType = staffResponse.headers.get("content-type") || "";
+          const sessionResult = contentType.includes("application/json") ? await staffResponse.json() : null;
+          if (!staffResponse.ok || sessionResult?.identity?.id !== cleanId) throw new Error(sessionResult?.error || ("Autentikasi Staff gagal (HTTP " + staffResponse.status + ")."));
+        }
       }
       const match = transactions.find(t => String(t.salesId).trim() === cleanId && t.salesName?.trim());
       const detectedName = admin ? (match?.salesName?.trim() || "Store Leader") : (match?.salesName?.trim() || "Staff");
@@ -1076,6 +1083,7 @@ export default function DigiplusOperationalEngine() {
       setPasswordInput("");
       if (identity.role === "Admin") void recordAccess(identity.id, identity.name);
     } catch (error) {
+      if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
       localStorage.removeItem("digi_ops_user");
       localStorage.removeItem("digi_ops_name");
       setLoginErr(error instanceof Error ? error.message : "Autentikasi belum tersedia.");
@@ -1084,6 +1092,7 @@ export default function DigiplusOperationalEngine() {
 
   const handleLogout = () => {
     void fetch("/api/admin-session", { method: "DELETE" }).catch(() => {});
+    if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
     void fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }).catch(() => {});
     localStorage.removeItem("digi_ops_user");
     localStorage.removeItem("digi_ops_name");

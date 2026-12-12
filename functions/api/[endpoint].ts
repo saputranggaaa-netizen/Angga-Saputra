@@ -35,45 +35,104 @@ function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function resolvePreviewRequestIdentity(request: Request, env: Record<string, unknown>) {
-  let directory: Record<string, unknown> = {};
+function readPreviewDirectory(env: Record<string, unknown>): Record<string, unknown> {
   try {
     const value = JSON.parse(typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "{}");
-    if (value && typeof value === "object" && !Array.isArray(value)) directory = value;
-  } catch {}
-  const configuredAdminId = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "22008089";
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+}
+function previewAdminId(directory: Record<string, unknown>, env: Record<string, unknown>): string {
   const syntheticAdmin = Object.entries(directory).find(([, value]) =>
     !!value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).role === "Admin"
   );
-  const adminId = syntheticAdmin?.[0] || configuredAdminId;
-  const readName = (value: unknown): string => {
-    if (typeof value === "string") return value.trim();
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      const name = (value as Record<string, unknown>).name;
-      return typeof name === "string" ? name.trim() : "";
-    }
-    return "";
-  };
+  const configured = typeof env.PREVIEW_ADMIN_SALES_ID === "string" ? env.PREVIEW_ADMIN_SALES_ID.trim() : "";
+  return syntheticAdmin?.[0] || configured || "22008089";
+}
+function previewStaffName(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const name = (value as Record<string, unknown>).name;
+    return typeof name === "string" ? name.trim() : "";
+  }
+  return "";
+}
+function previewStaffRole(id: string, entry: unknown, env: Record<string, unknown>): "Staff" | "PIC" | null {
+  const role = entry && typeof entry === "object" && !Array.isArray(entry)
+    ? (entry as Record<string, unknown>).role : undefined;
+  if (role === "Admin") return null;
+  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean);
+  return role === "PIC" || picIds.includes(id) ? "PIC" : "Staff";
+}
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+function base64UrlDecode(value: string): Uint8Array | null {
+  try {
+    const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+    const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+    return Uint8Array.from(binary, char => char.charCodeAt(0));
+  } catch { return null; }
+}
+async function hmacSignature(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return base64UrlEncode(new Uint8Array(signature));
+}
+async function verifyStaffSession(request: Request, env: Record<string, unknown>, directory: Record<string, unknown>, adminId: string) {
+  const secret = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
+  if (secret.length < 20) return null;
+  const cookieHeader = request.headers.get("Cookie") ?? "";
+  const raw = cookieHeader.split(";").map(x => x.trim()).find(x => x.startsWith("digiplus_preview_staff_session="))?.slice("digiplus_preview_staff_session=".length) || "";
+  const [payload, signature, ...extra] = raw.split(".");
+  if (!payload || !signature || extra.length) return null;
+  const sig = base64UrlDecode(signature);
+  if (!sig) return null;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  if (!await crypto.subtle.verify("HMAC", key, sig, new TextEncoder().encode(payload))) return null;
+  try {
+    const bytes = base64UrlDecode(payload);
+    if (!bytes) return null;
+    const session = JSON.parse(new TextDecoder().decode(bytes));
+    const id = typeof session.id === "string" ? session.id : "";
+    if (session.kind !== "preview-staff-v1" || typeof session.exp !== "number" || session.exp <= Date.now() || !/^[0-9]{4,20}$/.test(id) || id === adminId) return null;
+    const entry = directory[id];
+    const name = previewStaffName(entry);
+    const role = previewStaffRole(id, entry, env);
+    return name && role ? { id, name: name.slice(0, 120), role } : null;
+  } catch { return null; }
+}
+async function resolvePreviewRequestIdentity(request: Request, env: Record<string, unknown>) {
+  const directory = readPreviewDirectory(env);
+  const adminId = previewAdminId(directory, env);
   const cookie = request.headers.get("Cookie") ?? "";
   const sessionIdentity = resolveDashboardIdentity({ headers: { cookie } });
   if (sessionIdentity?.role === "Admin") {
-    return { id: adminId, name: readName(directory[adminId]) || sessionIdentity.name, role: "Admin" as const };
+    return { id: adminId, name: previewStaffName(directory[adminId]) || sessionIdentity.name, role: "Admin" as const };
   }
   if (sessionIdentity) return sessionIdentity;
-
-  const id = (request.headers.get("x-sales-id") || "").trim();
-  if (!/^\d{4,20}$/.test(id) || id === adminId) return null;
-  const entry = directory[id];
-  const name = readName(entry);
-  if (!name) return null;
-  const directoryRole = entry && typeof entry === "object" && !Array.isArray(entry)
-    ? (entry as Record<string, unknown>).role
-    : undefined;
-  if (directoryRole === "Admin") return null;
-  const picIds = String(env.FEEDBACK_PIC_IDS || "").split(/[\s,;]+/).filter(Boolean);
-  return { id, name: name.slice(0, 120), role: directoryRole === "PIC" || picIds.includes(id) ? "PIC" as const : "Staff" as const };
+  return verifyStaffSession(request, env, directory, adminId);
 }
-
+async function verifyPreviewStaffPassword(password: string, verifier: string): Promise<boolean> {
+  const [version, roundsText, saltText, hashText, ...extra] = verifier.split("$");
+  const rounds = Number(roundsText);
+  if (version !== "v1" || rounds !== 100000 || extra.length || !saltText || !hashText) return false;
+  const salt = base64UrlDecode(saltText), expected = base64UrlDecode(hashText);
+  if (!salt || salt.length !== 16 || !expected || expected.length !== 32) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: rounds, hash: "SHA-256" }, key, 256);
+  const actual = new Uint8Array(bits);
+  let mismatch = actual.length ^ expected.length;
+  for (let i = 0; i < Math.min(actual.length, expected.length); i++) mismatch |= actual[i] ^ expected[i];
+  return mismatch === 0;
+}
+async function issuePreviewStaffSession(id: string, env: Record<string, unknown>): Promise<string> {
+  const secret = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
+  if (secret.length < 20) throw new Error("Sesi Preview belum dikonfigurasi.");
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ kind: "preview-staff-v1", id, exp: Date.now() + 8 * 60 * 60 * 1000 })));
+  return payload + "." + await hmacSignature(payload, secret);
+}
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
@@ -107,8 +166,27 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3, previewEnv);
   }
 
-  const identity = resolvePreviewRequestIdentity(request, env);
-  if (!identity) return rejected(401, "Sesi staff diperlukan.");
+  if (endpoint === "dashboard-session" && method === "POST" && !url.search) {
+    const body = await request.clone().json().catch(() => null) as { salesId?: unknown; password?: unknown } | null;
+    const id = typeof body?.salesId === "string" ? body.salesId.trim() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    const verifier = typeof env.DIGIPLUS_STAFF_GENERAL_PASSWORD_VERIFIER === "string" ? env.DIGIPLUS_STAFF_GENERAL_PASSWORD_VERIFIER : "";
+    if (!verifier) return rejected(503, "Autentikasi Staff Preview belum dikonfigurasi.");
+    const directory = readPreviewDirectory(env);
+    const adminId = previewAdminId(directory, env);
+    const entry = directory[id];
+    const name = previewStaffName(entry);
+    const role = previewStaffRole(id, entry, env);
+    const passwordValid = password.length >= 8 && password.length <= 128 && await verifyPreviewStaffPassword(password, verifier);
+    if (!/^[0-9]{4,20}$/.test(id) || id === adminId || !name || !role || !passwordValid) return rejected(401, "Sales ID atau kata sandi tidak sesuai.");
+    const session = await issuePreviewStaffSession(id, env);
+    const setCookie = "digiplus_preview_staff_session=" + session + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800";
+    return Response.json({ identity: { id, name: name.slice(0, 120), role } }, { headers: { "Cache-Control": "no-store", "Set-Cookie": setCookie } });
+  }
+  if (endpoint === "dashboard-session" && method === "DELETE" && !url.search) {
+    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": "digiplus_preview_staff_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
+  }
+  const identity = await resolvePreviewRequestIdentity(request, env);
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
   if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
