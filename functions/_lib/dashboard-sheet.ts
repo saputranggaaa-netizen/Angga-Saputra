@@ -13,7 +13,46 @@ type DashboardReader = { id: string; role: "Admin" | "Staff" | "PIC" };
 const reportColumns = new Set([0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 14, 15, 17, 18, 19, 20, 21]);
 
 export async function readDashboardSheet(request: Request, env: Record<string, unknown>, reader: DashboardReader): Promise<Response> {
-  const headers = { "Cache-Control": "private, no-store" };
+  function escapeLiteralNewlinesInsideJsonStrings(raw: string): string {
+  let output = "", inString = false, escaped = false;
+  for (const char of raw) {
+    if (!inString) {
+      output += char;
+      if (char === '"') inString = true;
+      continue;
+    }
+    if (escaped) {
+      output += char;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      output += char;
+      escaped = true;
+    } else if (char === '"') {
+      output += char;
+      inString = false;
+    } else if (char === "\n") {
+      output += "\\n";
+    } else if (char === "\r") {
+      output += "\\r";
+    } else {
+      output += char;
+    }
+  }
+  return output;
+}
+function parseServiceAccountJson(raw: string): any {
+  const parseOne = (value: string) => {
+    const normalized = value.trim().replace(/^\\uFEFF/, "");
+    try { return JSON.parse(normalized); }
+    catch { return JSON.parse(escapeLiteralNewlinesInsideJsonStrings(normalized)); }
+  };
+  const parsed = parseOne(raw);
+  return typeof parsed === "string" ? parseOne(parsed) : parsed;
+}
+
+const headers = { "Cache-Control": "private, no-store" };
   const error = (message: string, status: number) => Response.json({ error: message }, { status, headers });
   if (request.method !== "GET") return error("Metode tidak diizinkan.", 405);
 
@@ -82,8 +121,7 @@ export async function readDashboardSheet(request: Request, env: Record<string, u
   const tab = defaultTabs[name as Tab];
   let account: { client_email?: unknown; private_key?: unknown } | null;
   try {
-    const parsed = JSON.parse(credentials.trim());
-    account = typeof parsed === "string" ? JSON.parse(parsed.trim()) : parsed;
+    account = parseServiceAccountJson(credentials);
   } catch {
     return error("Secret akun layanan Google bukan JSON yang valid.", 503);
   }

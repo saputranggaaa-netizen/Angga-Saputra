@@ -3,6 +3,45 @@ const READ_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 
 type Env = Record<string, unknown>;
 
+function escapeLiteralNewlinesInsideJsonStrings(raw: string): string {
+  let output = "", inString = false, escaped = false;
+  for (const char of raw) {
+    if (!inString) {
+      output += char;
+      if (char === '"') inString = true;
+      continue;
+    }
+    if (escaped) {
+      output += char;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      output += char;
+      escaped = true;
+    } else if (char === '"') {
+      output += char;
+      inString = false;
+    } else if (char === "\n") {
+      output += "\\n";
+    } else if (char === "\r") {
+      output += "\\r";
+    } else {
+      output += char;
+    }
+  }
+  return output;
+}
+function parseServiceAccountJson(raw: string): any {
+  const parseOne = (value: string) => {
+    const normalized = value.trim().replace(/^\\uFEFF/, "");
+    try { return JSON.parse(normalized); }
+    catch { return JSON.parse(escapeLiteralNewlinesInsideJsonStrings(normalized)); }
+  };
+  const parsed = parseOne(raw);
+  return typeof parsed === "string" ? parseOne(parsed) : parsed;
+}
+
 function encode(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
@@ -11,10 +50,8 @@ function serviceAccount(env: Env): { client_email: string; private_key: string }
   const raw = env.DIGIPLUS_DASHBOARD_READER_JSON;
   if (typeof raw !== "string" || !raw.trim()) throw new Error("SHEETS_READER_NOT_CONFIGURED");
   let parsed: any;
-  try {
-    parsed = JSON.parse(raw.trim());
-    if (typeof parsed === "string") parsed = JSON.parse(parsed.trim());
-  } catch { throw new Error("SHEETS_READER_JSON_INVALID"); }
+  try { parsed = parseServiceAccountJson(raw); }
+  catch { throw new Error("SHEETS_READER_JSON_INVALID"); }
   if (!parsed || typeof parsed.client_email !== "string" || typeof parsed.private_key !== "string") {
     throw new Error("SHEETS_READER_JSON_INVALID");
   }
