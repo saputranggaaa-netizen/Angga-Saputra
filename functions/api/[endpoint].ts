@@ -195,7 +195,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       ? stockOnHandByArticle.get(article.toUpperCase())
       : stockByArticle.has(article.toUpperCase()) ? stockByArticle.get(article.toUpperCase()) : null;
     const products: any[] = [];
-    for (const [source, rows] of [["Apple", appleData], ["Android", androidData]] as const {
+    for (const [source, rows] of [["Apple", appleData], ["Android", androidData]] as const) {
       let series = "";
       for (const row of rows.slice(source === "Apple" ? 5 : 4)) {
         const article = str(row[1]), name = str(row[2]);
