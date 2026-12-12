@@ -1,4 +1,5 @@
 import {createHmac,createSign,createHash} from "node:crypto";
+import {previewQf01Token} from "../functions/_lib/google-readonly";
 
 const COOKIE="digiplus_admin_session";
 const configValue=(req:any,name:string):string=>typeof req?.env?.[name]==="string"?req.env[name]:(process.env[name]||"");
@@ -148,7 +149,7 @@ async function accessoriesRequest(req:any,res:any){
 }
 // Isolate RAW helpers from login. XLSX is loaded only during a validated upload.
 async function rawSalesRequest(req:any,res:any){
-const SHEET=String(req?.env?.DIGIPLUS_PREVIEW_TEST_QF01_ID||"1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM"),TAB="RAW SalesPerson",SHEET_ID=483282286,MAX_ROWS=15000,MAX_FILE=2*1024*1024;
+const SHEET=String(req?.env?.DIGIPLUS_PREVIEW_TEST_QF01_ID||""),TAB="RAW SalesPerson",SHEET_ID=483282286,MAX_ROWS=15000,MAX_FILE=2*1024*1024;
 type Cell=string|number|null;
 const str=(x:unknown)=>String(x??"").trim();
 const iso=(x:unknown)=>{const m=str(x).match(/^(\d{2})-(\d{2})-(\d{4})$/);if(!m)return "";const v=m[3]+"-"+m[2]+"-"+m[1];const d=new Date(v+"T00:00:00Z");return !Number.isNaN(+d)&&d.toISOString().slice(0,10)===v?v:""};
@@ -156,12 +157,8 @@ const numeric=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x);
 const sha=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const b64=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString("base64url");
 async function token(env?:any){
- const raw=env?.DIGIPLUS_DASHBOARD_READER_JSON||process.env.GOOGLE_SERVICE_ACCOUNT_JSON;if(!raw)throw Error("Service account Google Sheets belum dikonfigurasi");
- const a=JSON.parse(raw),now=Math.floor(Date.now()/1000);
- const unsigned=b64({alg:"RS256",typ:"JWT"})+"."+b64({iss:a.client_email,scope:"https://www.googleapis.com/auth/spreadsheets",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600});
- const sign=createSign("RSA-SHA256");sign.update(unsigned);sign.end();
- const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:unsigned+"."+sign.sign(a.private_key).toString("base64url")})});
- const d=await r.json();if(!r.ok||!d.access_token)throw Error("Google OAuth gagal");return String(d.access_token);
+ const write=req.method==="POST"&&(req.query?.productMaster==="1"?["sync","approve"].includes(req.body?.action):req.body?.action==="replace");
+ return previewQf01Token(env||{},SHEET,write);
 }
 async function google(access:string,path:string,body?:unknown){
  for(let attempt=0;;attempt++){

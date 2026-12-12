@@ -255,7 +255,10 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   const identity = await resolvePreviewRequestIdentity(request, env);
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
-  if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
+  if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") {
+    if (identity.role !== "Admin") return rejected(403, "RAW Sales dan Product Master hanya untuk Admin Preview.");
+    return adaptHandler(request, h1, previewEnv);
+  }
   if (endpoint === "access-log") return adaptHandler(request, h0, previewEnv);
   if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") {
     if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");

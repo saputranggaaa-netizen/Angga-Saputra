@@ -121,3 +121,11 @@ export async function previewPriceWriteToken(env: Env, spreadsheetId: string): P
   }
   return accessToken(env, "https://www.googleapis.com/auth/spreadsheets");
 }
+
+/** OAuth for the fixed QF01 test workbook; never use this for original QF01. */
+export async function previewQf01Token(env: Env, spreadsheetId: string, write: boolean): Promise<string> {
+  if (spreadsheetId !== "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk" || env.DIGIPLUS_PREVIEW_TEST_QF01_ID !== spreadsheetId) {
+    throw new Error("QF01 Preview test workbook required");
+  }
+  return accessToken(env, write ? "https://www.googleapis.com/auth/spreadsheets" : READ_SCOPE);
+}
