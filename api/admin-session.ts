@@ -351,9 +351,9 @@ async function handleRawRequest(req:any,res:any){
   if(req.method==="GET"){const access=await token(req.env);if(req.query?.productMaster==="1")return res.status(200).json(await productMaster(access,"status"));const old=await current(access);return res.status(200).json({date:old.date,endDate:old.endDate,rows:old.rows.length,lastUpload:old.lastUpload})}
   if(req.method!=="POST")return res.status(405).json({error:"Method not allowed"});
   const body=req.body??{};
-  if(req.query?.productMaster==="1"){if(body.action==="sync"&&body.confirm!=="SYNC MASTER")return res.status(400).json({error:"Konfirmasi Sync Master diperlukan."});return res.status(200).json(await productMaster(await token(),body.action,body));}
+  if(req.query?.productMaster==="1"){if(body.action==="sync"&&body.confirm!=="SYNC MASTER")return res.status(400).json({error:"Konfirmasi Sync Master diperlukan."});return res.status(200).json(await productMaster(await token(req.env),body.action,body));}
   if(!["preview","replace","backup"].includes(body.action))return res.status(400).json({error:"Tindakan tidak valid"});
-  const access=await token(),old=await current(access);
+  const access=await token(req.env),old=await current(access);
   if(body.action==="backup")return res.status(200).json({rows:old.rows,date:old.date,revision:old.revision});
   const f=await parseFile(body.filename,body.data);
   if(f.rows.length>old.n)throw Error("Baris laporan melebihi kapasitas sheet.");
