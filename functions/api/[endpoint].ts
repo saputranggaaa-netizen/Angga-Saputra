@@ -88,7 +88,7 @@ async function readActivePreviewDirectory(env: Record<string, unknown>): Promise
   if (activeDirectoryCache && activeDirectoryCache.freshUntil > now) return activeDirectoryCache.value;
   try {
     const [rows] = await readGoogleSheetsBatch(
-      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E1000"], "FORMATTED_VALUE",
+      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E"], "FORMATTED_VALUE",
     );
     const period = normalizeDirectoryPeriod(
       new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date()),
