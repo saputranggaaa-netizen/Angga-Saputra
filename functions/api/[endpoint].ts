@@ -35,10 +35,31 @@ function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+const PREVIEW_DIRECTORY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 function readPreviewDirectory(env: Record<string, unknown>): Record<string, unknown> {
   try {
-    const value = JSON.parse(typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const raw = typeof env.STAFF_DIRECTORY_JSON === "string" ? env.STAFF_DIRECTORY_JSON : "";
+    const snapshot = JSON.parse(raw) as Record<string, unknown>;
+    if (!snapshot || Array.isArray(snapshot) || snapshot.version !== 1 ||
+        typeof snapshot.generatedAt !== "string" || typeof snapshot.expiresAt !== "string" ||
+        !snapshot.entries || typeof snapshot.entries !== "object" || Array.isArray(snapshot.entries)) return {};
+    const generatedAt = Date.parse(snapshot.generatedAt), expiresAt = Date.parse(snapshot.expiresAt);
+    const now = Date.now();
+    if (!Number.isFinite(generatedAt) || !Number.isFinite(expiresAt) ||
+        generatedAt > now + 5 * 60_000 || expiresAt <= now ||
+        expiresAt <= generatedAt || expiresAt - generatedAt > PREVIEW_DIRECTORY_MAX_AGE_MS) return {};
+    const revoked = new Set(Array.isArray(snapshot.revokedIds)
+      ? snapshot.revokedIds.filter((id): id is string => typeof id === "string") : []);
+    const directory: Record<string, unknown> = {};
+    for (const [id, value] of Object.entries(snapshot.entries as Record<string, unknown>)) {
+      if (!/^[0-9]{4,20}$/.test(id) || revoked.has(id) || !value ||
+          typeof value !== "object" || Array.isArray(value)) continue;
+      const entry = value as Record<string, unknown>;
+      const name = typeof entry.name === "string" ? entry.name.trim() : "";
+      if (!name || (entry.role !== "Staff" && entry.role !== "PIC")) continue;
+      directory[id] = { name: name.slice(0, 120), role: entry.role };
+    }
+    return directory;
   } catch { return {}; }
 }
 function previewAdminId(_directory: Record<string, unknown>, env: Record<string, unknown>): string {
@@ -55,29 +76,39 @@ function previewStaffName(value: unknown): string {
 }
 
 const QF01_PREVIEW_DIRECTORY_SOURCE = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
-let activeDirectoryCache: { expiresAt: number; value: Record<string, unknown> } | null = null;
+let activeDirectoryCache: { freshUntil: number; staleUntil: number; value: Record<string, unknown> } | null = null;
+
+function normalizeDirectoryPeriod(value: unknown): string {
+  return String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("id-ID").replace(/[^a-z0-9]/g, "");
+}
 
 async function readActivePreviewDirectory(env: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (activeDirectoryCache && activeDirectoryCache.expiresAt > Date.now()) return activeDirectoryCache.value;
+  const now = Date.now();
+  if (activeDirectoryCache && activeDirectoryCache.freshUntil > now) return activeDirectoryCache.value;
   try {
-    const [rows] = await readGoogleSheetsBatch(env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E"]);
-    const period = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date()).toLocaleLowerCase("id-ID");
+    const [rows] = await readGoogleSheetsBatch(
+      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E1000"], "FORMATTED_VALUE",
+    );
+    const period = normalizeDirectoryPeriod(
+      new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date()),
+    );
     const picIds = new Set(String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean));
     const directory: Record<string, unknown> = {};
     for (const row of rows) {
-      const rowPeriod = String(row?.[0] ?? "").trim().toLocaleLowerCase("id-ID");
+      const rowPeriod = normalizeDirectoryPeriod(row?.[0]);
       const id = String(row?.[1] ?? "").trim().replace(/\.0$/, "");
       const name = String(row?.[2] ?? "").trim();
       const position = String(row?.[3] ?? "").trim();
       if (rowPeriod !== period || !/^[0-9]{4,20}$/.test(id) || !name) continue;
-      const isPic = picIds.has(id) || /\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\\b/i.test(position);
-      directory[id] = { name, role: isPic ? "PIC" : "Staff" };
+      const isPic = picIds.has(id) || /\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\b/i.test(position);
+      directory[id] = { name: name.slice(0, 120), role: isPic ? "PIC" : "Staff" };
     }
-    if (!Object.keys(directory).length) throw new Error("Tidak ada staff aktif pada periode berjalan.");
-    activeDirectoryCache = { expiresAt: Date.now() + 60_000, value: directory };
+    if (!Object.keys(directory).length) throw new Error("SHEETS_DIRECTORY_PERIOD_EMPTY");
+    activeDirectoryCache = { freshUntil: now + 30_000, staleUntil: now + 60_000, value: directory };
     return directory;
   } catch (error) {
-    if (activeDirectoryCache) return activeDirectoryCache.value;
+    if (activeDirectoryCache && activeDirectoryCache.staleUntil > now) return activeDirectoryCache.value;
     const configured = readPreviewDirectory(env);
     if (Object.keys(configured).length) return configured;
     throw error;
@@ -202,7 +233,15 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (!verifier) return rejected(503, "Autentikasi Staff Preview belum dikonfigurasi.");
     let directory: Record<string, unknown>;
     try { directory = await readActivePreviewDirectory(env); }
-    catch { return rejected(503, "Direktori staff QF01 tidak dapat dibaca."); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      const code = /^SHEETS_(?:OAUTH|API)_HTTP_[0-9]{3}$/.test(message) ||
+        /^SHEETS_(?:READER|DIRECTORY)_[A-Z_]+$/.test(message) ? message : "SHEETS_READ_FAILED";
+      return Response.json(
+        { error: "Direktori staff QF01 tidak dapat dibaca.", code },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const adminId = previewAdminId(readPreviewDirectory(env), env);
     const entry = directory[id];
     const name = previewStaffName(entry);

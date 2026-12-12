@@ -9,11 +9,14 @@ function encode(value: unknown): string {
 
 function serviceAccount(env: Env): { client_email: string; private_key: string } {
   const raw = env.DIGIPLUS_DASHBOARD_READER_JSON;
-  if (typeof raw !== "string" || !raw.trim()) throw new Error("Dashboard reader belum dikonfigurasi.");
-  let parsed: any = JSON.parse(raw.trim());
-  if (typeof parsed === "string") parsed = JSON.parse(parsed.trim());
+  if (typeof raw !== "string" || !raw.trim()) throw new Error("SHEETS_READER_NOT_CONFIGURED");
+  let parsed: any;
+  try {
+    parsed = JSON.parse(raw.trim());
+    if (typeof parsed === "string") parsed = JSON.parse(parsed.trim());
+  } catch { throw new Error("SHEETS_READER_JSON_INVALID"); }
   if (!parsed || typeof parsed.client_email !== "string" || typeof parsed.private_key !== "string") {
-    throw new Error("Dashboard reader tidak valid.");
+    throw new Error("SHEETS_READER_JSON_INVALID");
   }
   return parsed;
 }
@@ -21,7 +24,7 @@ function serviceAccount(env: Env): { client_email: string; private_key: string }
 async function accessToken(env: Env): Promise<string> {
   const account = serviceAccount(env);
   const match = account.private_key.trim().match(/^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/);
-  if (!match) throw new Error("Kunci dashboard reader tidak valid.");
+  if (!match) throw new Error("SHEETS_READER_KEY_INVALID");
   const key = await crypto.subtle.importKey(
     "pkcs8",
     Uint8Array.from(atob(match[1].replace(/\s/g, "")), c => c.charCodeAt(0)),
@@ -45,20 +48,23 @@ async function accessToken(env: Env): Promise<string> {
   });
   const result = await response.json().catch(() => null) as { access_token?: string } | null;
   if (!response.ok || typeof result?.access_token !== "string") {
-    throw new Error("Token read-only Google Sheets gagal.");
+    throw new Error("SHEETS_OAUTH_HTTP_" + response.status);
   }
   return result.access_token;
 }
 
 /** Read one or more ranges from an existing Google workbook. This helper only requests the readonly OAuth scope. */
-export async function readGoogleSheetsBatch(env: Env, spreadsheetId: string, ranges: string[]): Promise<unknown[][][]> {
+export async function readGoogleSheetsBatch(
+  env: Env, spreadsheetId: string, ranges: string[],
+  valueRenderOption: "FORMATTED_VALUE" | "UNFORMATTED_VALUE" | "FORMULA" = "UNFORMATTED_VALUE",
+): Promise<unknown[][][]> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(spreadsheetId) || !ranges.length || ranges.length > 10) {
     throw new Error("Sumber Google Sheets tidak valid.");
   }
   const token = await accessToken(env);
   const query = new URLSearchParams();
   for (const range of ranges) query.append("ranges", range);
-  query.set("valueRenderOption", "UNFORMATTED_VALUE");
+  query.set("valueRenderOption", valueRenderOption);
   query.set("dateTimeRenderOption", "FORMATTED_STRING");
   const response = await fetch(
     "https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values:batchGet?" + query,
@@ -66,7 +72,7 @@ export async function readGoogleSheetsBatch(env: Env, spreadsheetId: string, ran
   );
   const result = await response.json().catch(() => null) as { valueRanges?: { values?: unknown[][] }[] } | null;
   if (!response.ok || !Array.isArray(result?.valueRanges)) {
-    throw new Error("Pembacaan Google Sheets gagal.");
+    throw new Error("SHEETS_API_HTTP_" + response.status);
   }
   return result.valueRanges.map(range => Array.isArray(range.values) ? range.values : []);
 }
