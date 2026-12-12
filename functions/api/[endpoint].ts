@@ -195,12 +195,12 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
-  // Keep this data bridge limited to Pages Preview hostnames. QF01 is read
-  // through the read-only Google service account; Preview mutations stay in D1.
-  if (!url.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
-    return rejected(503, "API ini hanya tersedia pada deployment Preview.");
+  const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
+  if (!isProduction && !url.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
+    return rejected(503, "API hostname tidak diizinkan.");
   }
-  const previewEnv = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
+  const isolatedPreviewEnv = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
+  const runtimeEnv = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {
@@ -210,16 +210,23 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   // Only the plain session endpoint may run without a session. Its
   // query-driven operations access data and must pass the checks below.
   if (endpoint === "admin-session" && !url.search) {
-    return adaptHandler(request, h1, previewEnv);
+    return adaptHandler(request, h1, runtimeEnv);
   }
 
   if (endpoint === "access-log" && method === "POST") {
-    const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
-    if (body?.action === "staff-profile") return adaptHandler(request, h0, previewEnv);
+    const body = await request.clone().json().catch(() => null) as { action?: unknown; salesId?: unknown } | null;
+    if (body?.action === "staff-profile") {
+      if (isProduction) {
+        const identity = await resolvePreviewRequestIdentity(request, runtimeEnv);
+        if (!identity || String(body.salesId || "").trim() !== identity.id) return rejected(401, "Sesi Staff diperlukan.");
+        return Response.json({ name: identity.name }, { headers: { "Cache-Control": "no-store" } });
+      }
+      return adaptHandler(request, h0, runtimeEnv);
+    }
   }
   if (endpoint === "feedback" && method === "POST" && !url.search) {
     const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
-    if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3, previewEnv);
+    if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3, runtimeEnv);
   }
 
   if (endpoint === "dashboard-session" && method === "POST" && !url.search) {
@@ -252,21 +259,42 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (endpoint === "dashboard-session" && method === "DELETE" && !url.search) {
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": "digiplus_preview_staff_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
   }
-  const identity = await resolvePreviewRequestIdentity(request, env);
+  const identity = await resolvePreviewRequestIdentity(request, runtimeEnv);
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
+
+  if (isProduction) {
+    if (endpoint === "dashboard-session") {
+      if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
+      return Response.json({ identity }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (endpoint === "dashboard-sales") return readDashboardSheet(request, runtimeEnv, identity);
+    if (endpoint === "preview-data") return rejected(404, "API not found");
+    if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1" && identity.role !== "Admin") return rejected(403, "RAW Sales dan Product Master hanya untuk Admin.");
+    if (endpoint === "price-catalog-upload" && method !== "GET" && identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin.");
+    if (endpoint === "samsung-promos" && method !== "GET" && identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin.");
+    if (method === "POST" && identity.role !== "Admin") {
+      const body = await request.clone().json().catch(() => null) as { salesId?: unknown } | null;
+      if (["access-log", "store-traffic", "customer-engagement", "nirwana"].includes(endpoint) &&
+          body?.salesId !== undefined && String(body.salesId).trim() !== identity.id) {
+        return rejected(403, "Akun hanya dapat mengirim aktivitas miliknya sendiri.");
+      }
+    }
+    if (!Object.hasOwn(handlers, endpoint)) return rejected(404, "API not found");
+    return adaptHandler(request, handlers[endpoint], runtimeEnv, identity);
+  }
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
   if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") {
     if (identity.role !== "Admin") return rejected(403, "RAW Sales dan Product Master hanya untuk Admin Preview.");
-    return adaptHandler(request, h1, previewEnv);
+    return adaptHandler(request, h1, runtimeEnv);
   }
-  if (endpoint === "access-log") return adaptHandler(request, h0, previewEnv);
+  if (endpoint === "access-log") return adaptHandler(request, h0, runtimeEnv);
   if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") {
     if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");
-    return adaptHandler(request, h6, previewEnv);
+    return adaptHandler(request, h6, runtimeEnv);
   }
   if (endpoint === "samsung-promos" && method !== "GET") {
     if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");
-    return adaptHandler(request, h10, previewEnv);
+    return adaptHandler(request, h10, runtimeEnv);
   }
 
   if (endpoint === "dashboard-session") {
@@ -274,7 +302,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return Response.json({ identity }, { headers: { "Cache-Control": "no-store" } });
   }
   if (endpoint === "dashboard-sales") {
-    return readDashboardSheet(request, env, identity);
+    return readDashboardSheet(request, runtimeEnv, identity);
   }
   if (endpoint === "preview-data") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
@@ -587,7 +615,7 @@ export async function onRequest(context: {request:Request; env:Record<string,unk
   } catch (error) {
     const endpoint = typeof context.params.endpoint === "string" ? context.params.endpoint : "unknown";
     const detail = error instanceof Error ? error.message : String(error);
-    console.error("Unhandled Preview API error", { endpoint, method: context.request.method, detail });
-    return Response.json({ error: "Terjadi kesalahan pada API Preview.", code: "PREVIEW_API_INTERNAL_ERROR" }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    console.error("Unhandled Digiplus API error", { endpoint, method: context.request.method, detail });
+    return Response.json({ error: "Terjadi kesalahan pada API Digiplus.", code: "DIGIPLUS_API_INTERNAL_ERROR" }, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
 }
