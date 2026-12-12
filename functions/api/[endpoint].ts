@@ -78,33 +78,24 @@ function previewStaffName(value: unknown): string {
 const QF01_PREVIEW_DIRECTORY_SOURCE = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
 let activeDirectoryCache: { freshUntil: number; staleUntil: number; value: Record<string, unknown> } | null = null;
 
-function normalizeDirectoryPeriod(value: unknown): string {
-  return String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("id-ID").replace(/[^a-z0-9]/g, "");
-}
-
 async function readActivePreviewDirectory(env: Record<string, unknown>): Promise<Record<string, unknown>> {
   const now = Date.now();
   if (activeDirectoryCache && activeDirectoryCache.freshUntil > now) return activeDirectoryCache.value;
   try {
     const [rows] = await readGoogleSheetsBatch(
-      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Pembagian target'!B1:E"], "FORMATTED_VALUE",
-    );
-    const period = normalizeDirectoryPeriod(
-      new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date()),
+      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Master'!V23:X32"], "FORMATTED_VALUE",
     );
     const picIds = new Set(String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean));
     const directory: Record<string, unknown> = {};
     for (const row of rows) {
-      const rowPeriod = normalizeDirectoryPeriod(row?.[0]);
-      const id = String(row?.[1] ?? "").trim().replace(/\.0$/, "");
-      const name = String(row?.[2] ?? "").trim();
-      const position = String(row?.[3] ?? "").trim();
-      if (rowPeriod !== period || !/^[0-9]{4,20}$/.test(id) || !name) continue;
+      const id = String(row?.[0] ?? "").trim().replace(/\.0$/, "");
+      const name = String(row?.[1] ?? "").trim();
+      const position = String(row?.[2] ?? "").trim();
+      if (!/^[0-9]{4,20}$/.test(id) || !name || id === previewAdminId({}, env)) continue;
       const isPic = picIds.has(id) || /\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\b/i.test(position);
       directory[id] = { name: name.slice(0, 120), role: isPic ? "PIC" : "Staff" };
     }
-    if (!Object.keys(directory).length) throw new Error("SHEETS_DIRECTORY_PERIOD_EMPTY");
+    if (!Object.keys(directory).length) throw new Error("SHEETS_DIRECTORY_EMPTY");
     activeDirectoryCache = { freshUntil: now + 30_000, staleUntil: now + 60_000, value: directory };
     return directory;
   } catch (error) {
