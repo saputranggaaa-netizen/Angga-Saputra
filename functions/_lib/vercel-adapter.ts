@@ -1,5 +1,5 @@
 // Translate Fetch API requests to the limited Vercel req/res contract used by this repo.
-export async function adaptHandler(request:Request, handler:(req:any,res:any)=>Promise<any>):Promise<Response> {
+export async function adaptHandler(request:Request, handler:(req:any,res:any)=>Promise<any>, env?:Record<string,unknown>):Promise<Response> {
   const url=new URL(request.url);
   const headers=Object.fromEntries(request.headers.entries());
   const query:Record<string,string|string[]>=Object.create(null);
@@ -34,7 +34,7 @@ export async function adaptHandler(request:Request, handler:(req:any,res:any)=>P
     }
   };
   try {
-    await handler({method:request.method,headers,query,body,url:request.url},res);
+    await handler({method:request.method,headers,query,body,url:request.url,env},res);
     return response??Response.json({error:"API returned no response"},{status:502,headers:{"Cache-Control":"no-store"}});
   } catch {
     return Response.json({error:"Cloudflare API execution failed"},{status:500,headers:{"Cache-Control":"no-store"}});

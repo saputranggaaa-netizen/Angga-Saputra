@@ -85,6 +85,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (!url.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
     return rejected(503, "API ini hanya tersedia pada deployment Preview.");
   }
+  const previewEnv = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {
@@ -94,21 +95,31 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   // Only the plain session endpoint may run without a session. Its
   // query-driven operations access data and must pass the checks below.
   if (endpoint === "admin-session" && !url.search) {
-    return adaptHandler(request, h1);
+    return adaptHandler(request, h1, previewEnv);
   }
 
   if (endpoint === "access-log" && method === "POST") {
     const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
-    if (body?.action === "staff-profile") return adaptHandler(request, h0);
+    if (body?.action === "staff-profile") return adaptHandler(request, h0, previewEnv);
   }
   if (endpoint === "feedback" && method === "POST" && !url.search) {
     const body = await request.clone().json().catch(() => null) as { action?: unknown } | null;
-    if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3);
+    if (body?.action === "login" || body?.action === "logout") return adaptHandler(request, h3, previewEnv);
   }
 
   const identity = resolvePreviewRequestIdentity(request, env);
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
+  // Mutations run through the original validators/handlers, with fixed test-copy IDs.
+  if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
+  if (endpoint === "access-log" && method === "POST") return adaptHandler(request, h0, previewEnv);
+  if (endpoint === "customer-engagement" && method !== "GET") return adaptHandler(request, h2, previewEnv);
+  if (endpoint === "feedback" && ["POST", "PATCH", "DELETE"].includes(method)) return adaptHandler(request, h3, previewEnv);
+  if (endpoint === "nirwana" && method !== "GET") return adaptHandler(request, h4, previewEnv);
+  if (endpoint === "store-traffic" && method !== "GET") return adaptHandler(request, h11, previewEnv);
+  if (endpoint === "price-catalog-upload") return adaptHandler(request, h6, previewEnv);
+  if (endpoint === "samsung-promos") return adaptHandler(request, h10, previewEnv);
+
   if (endpoint === "dashboard-session") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
     return Response.json({ identity }, { headers: { "Cache-Control": "no-store" } });
