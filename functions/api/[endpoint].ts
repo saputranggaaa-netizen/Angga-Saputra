@@ -257,8 +257,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   // Mutations run through the original validators/handlers, with fixed test-copy IDs.
   if (endpoint === "admin-session" && url.searchParams.get("rawSales") === "1") return adaptHandler(request, h1, previewEnv);
   if (endpoint === "access-log") return adaptHandler(request, h0, previewEnv);
-  if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") return adaptHandler(request, h6, previewEnv);
-  if (endpoint === "samsung-promos") return adaptHandler(request, h10, previewEnv);
+  if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") {
+    if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");
+    return adaptHandler(request, h6, previewEnv);
+  }
+  if (endpoint === "samsung-promos" && method !== "GET") {
+    if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");
+    return adaptHandler(request, h10, previewEnv);
+  }
 
   if (endpoint === "dashboard-session") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
@@ -408,9 +414,9 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
 
   if (endpoint === "samsung-promos") {
     if (method !== "GET") return rejected(405, "Publikasi promo hanya dapat dilakukan pada penyimpanan uji.");
-    const [rows] = await readGoogleSheetsBatch(
-      env, "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A", ["'Samsung Promo Aktif'!A1:J5000"],
-    );
+    const [testRows] = await readGoogleSheetsBatch(env, "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ", ["'Samsung Promo Aktif'!A1:J"]);
+    const [sourceRows] = testRows.length > 1 ? [testRows] : await readGoogleSheetsBatch(env, "14_E-3MB9Fly4nMO3Go2jnU4hev_FgtiMDn0QtLZvh5A", ["'Samsung Promo Aktif'!A1:J"]);
+    const rows = sourceRows;
     return Response.json({
       promos: (rows || []).slice(1).map((row: any[]) => ({
         article: row[0] || "", description: row[1] || "", kind: row[2] || "", name: row[3] || "",

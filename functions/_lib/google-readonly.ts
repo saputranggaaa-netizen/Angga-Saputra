@@ -58,7 +58,7 @@ function serviceAccount(env: Env): { client_email: string; private_key: string }
   return parsed;
 }
 
-async function accessToken(env: Env): Promise<string> {
+async function accessToken(env: Env, scope = READ_SCOPE): Promise<string> {
   const account = serviceAccount(env);
   const match = account.private_key.trim().match(/^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----$/);
   if (!match) throw new Error("SHEETS_READER_KEY_INVALID");
@@ -71,7 +71,7 @@ async function accessToken(env: Env): Promise<string> {
   );
   const now = Math.floor(Date.now() / 1000);
   const assertionBody = encode({ alg: "RS256", typ: "JWT" }) + "." + encode({
-    iss: account.client_email, scope: READ_SCOPE, aud: OAUTH_TOKEN_URL, iat: now, exp: now + 300,
+    iss: account.client_email, scope, aud: OAUTH_TOKEN_URL, iat: now, exp: now + 300,
   });
   const signature = Buffer.from(await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(assertionBody),
@@ -112,4 +112,12 @@ export async function readGoogleSheetsBatch(
     throw new Error("SHEETS_API_HTTP_" + response.status);
   }
   return result.valueRanges.map(range => Array.isArray(range.values) ? range.values : []);
+}
+
+/** Write OAuth only for the fixed existing Preview price workbook. */
+export async function previewPriceWriteToken(env: Env, spreadsheetId: string): Promise<string> {
+  if (spreadsheetId !== "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" || env.DIGIPLUS_PREVIEW_TEST_PRICE_ID !== spreadsheetId) {
+    throw new Error("Preview test workbook required");
+  }
+  return accessToken(env, "https://www.googleapis.com/auth/spreadsheets");
 }
