@@ -101,9 +101,8 @@ const headers = { "Cache-Control": "private, no-store" };
         const header:any[] = Array(23).fill(null);
         header[1]="Bulan"; header[2]="Nama Staff"; header[4]="Total Target MTD"; header[5]="iPhone"; header[9]="Total Target Apple Devices"; header[10]="Samsung"; header[11]="OPPO"; header[16]="Total Target Android Devices"; header[17]="Accessories"; header[22]="Total Target VAS";
         const value=(row:any)=>{const cells:any[]=Array(23).fill(null);cells[1]="Desember2026";cells[2]=row.salesId==="99000001"?"TEST STAFF":"TEST PIC";cells[4]=Number(row.targetAmount)||0; if(row.salesId==="99000001"){cells[5]=12000000;cells[9]=12000000;cells[10]=5000000;cells[16]=5000000;cells[17]=3000000;}else{cells[5]=3000000;cells[9]=3000000;cells[11]=5000000;cells[16]=5000000;cells[17]=2000000;}return cells;};
-        const targetRows=results.map(row=>value(row));
-        const filtered=reader.role==="Admin"?targetRows:targetRows.filter(row=>String(row[2])===reader.name);
-        return Response.json({rows:[header,...filtered]},{headers});
+        const targetRows=results.filter((row:any)=>reader.role==="Admin"||String(row.salesId)===reader.id).map(row=>value(row));
+        return Response.json({rows:[header,...targetRows]},{headers});
       }
       return Response.json({rows:[]},{headers});
     } catch {
