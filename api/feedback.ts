@@ -10,6 +10,12 @@ const b64=(v:any)=>Buffer.from(typeof v==="string"?v:JSON.stringify(v)).toString
 let cached:{token:string,until:number}|null=null;
 async function token(env?:any){return googleSheetsAccessToken(env,"https://www.googleapis.com/auth/spreadsheets")}
 
+async function sheets(method:string,range:string,body?:any,extra="",env?:any){
+ const auth=await token(env);
+ const url="https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetFor(env)+"/values/"+encodeURIComponent(range)+(method==="POST"?":append":"")+extra;
+ const r=await fetch(url,{method,headers:{Authorization:"Bearer "+auth,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ const rawResponse=await r.text();let d:any;try{d=JSON.parse(rawResponse)}catch{throw Error("Google Sheets API mengembalikan HTML/non-JSON (HTTP "+r.status+", content-type "+(r.headers.get("content-type")||"unknown")+").")}if(!r.ok)throw Error("Google Sheets API "+r.status+": "+(d.error?.message||"request failed"));return d;
+}
 
 const ADMIN_ID=process.env.PREVIEW_ADMIN_SALES_ID||"22008089";
 const COOKIE="digiplus_feedback_session";
@@ -97,7 +103,7 @@ export default async function handler(req:any,res:any){
   if(req.method==="POST"){
    const text=cleanText(b.text);if(!text)return res.status(400).json({error:"Feedback harus 5–1500 karakter."});
    const row=[randomUUID(),u.id,u.name,"",text,new Date().toISOString(),"Active",""];
-   await sheets("POST",tab+"!A:H",{values:[row]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS");
+   await sheets("POST",tab+"!A:H",{values:[row]},"?valueInputOption=RAW&insertDataOption=INSERT_ROWS",req.env);
    return res.status(201).json({ok:true,feedback:output(row,u)});
   }
   const id=rowId(b.id);if(!id)return res.status(400).json({error:"ID tidak valid"});
@@ -115,7 +121,7 @@ export default async function handler(req:any,res:any){
    return res.status(200).json({ok:true,feedback:output(row,u)});
   }
   if(b.confirm!=="DELETE PERMANENT")return res.status(400).json({error:"Konfirmasi hapus permanen diperlukan."});
-  await verifyLocation(index,id);
+  await verifyLocation(index,id,req.env);
   // Clear the complete record without shifting other rows; historical Sheet revisions are not touched.
   await clearRecord(index,req.env);
   return res.status(200).json({ok:true,id});
