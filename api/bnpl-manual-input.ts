@@ -51,12 +51,12 @@ export default async function handler(req: any, res: any) {
       return json(res, 400, { error: "Tender partner tidak sesuai pilihan yang tersedia." });
     }
 
-    const [tableRows, invoiceRows] = await readGoogleSheetsBatch(
-      env,
-      spreadsheetId,
-      ["'BNPL'!F14:I1008", "'DATABASE'!D1:D16352"],
-      "FORMULA",
-    );
+    const [tableResult, invoiceResult] = await Promise.all([
+      readGoogleSheetsBatch(env, spreadsheetId, ["'BNPL'!F14:I1008"], "FORMULA"),
+      readGoogleSheetsBatch(env, spreadsheetId, ["'DATABASE'!D1:D16352"], "UNFORMATTED_VALUE"),
+    ]);
+    const tableRows = tableResult?.[0] || [];
+    const invoiceRows = invoiceResult?.[0] || [];
     const sourceInvoices = new Set((invoiceRows || []).map(row => invoiceKey(row?.[0])).filter(Boolean));
     if (!sourceInvoices.has(invoice)) {
       return json(res, 422, { error: "Invoice belum ditemukan di DATABASE. Tidak ada data yang ditulis." });
