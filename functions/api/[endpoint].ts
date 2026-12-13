@@ -283,12 +283,16 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": "digiplus_preview_staff_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
   }
   const identity = await resolvePreviewRequestIdentity(request, runtimeEnv);
-  if (!identity) return rejected(401, "Sesi staff diperlukan.");
+  const unauthenticatedFailureEvent = !identity && endpoint === "access-log-v3" && method === "POST" && !isProduction;
+  if (!identity && !unauthenticatedFailureEvent) return rejected(401, "Sesi staff diperlukan.");
+  if (isProduction && !identity) return rejected(401, "Sesi staff diperlukan.");
 
   if (endpoint === "feature-flags") {
     if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
     return Response.json({ features: serverFeatureFlags(runtimeEnv) }, { headers: { "Cache-Control": "private, no-store" } });
   }
+  if (endpoint === "access-log-v3" && !isProduction) return adaptHandler(request, h13, runtimeEnv, identity || undefined);
+
   if (endpoint === "bnpl-manual-input" && runtimeEnv.BNPL_MANUAL_INPUT !== "true") {
     return Response.json({ error: "Input manual BNPL sedang dalam Maintenance.", maintenance: true, feature: "BNPL_MANUAL_INPUT" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
   }
