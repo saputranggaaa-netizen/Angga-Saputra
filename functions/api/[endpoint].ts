@@ -625,7 +625,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       const sourceAvailable = (sourceRows || [])[0]?.slice(0, 8).map((value: unknown) => String(value || "").trim()).join("|") === expectedHeader.join("|");
       const originalFeedbacks = sourceAvailable ? (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[6] !== "Deleted").map((row: any[]) => {
         const name = String(row[2] || "Staff").trim() || "Staff";
-        return withReactions({ id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" });
+        return withReactions({ id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" });
       }) : [];
       return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true, sourceStatus: sourceAvailable ? "available" : "unavailable", sourceFeedbackCount: originalFeedbacks.length });
     }
