@@ -15,6 +15,9 @@ function classifyDevice(userAgent: string) {
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   const env = req.env || {};
+  if (env.DIGIPLUS_PRODUCTION_ENABLED === "true") {
+    return res.status(503).json({ error: "Access Log V3 belum dikonfigurasi untuk Production.", maintenance: true });
+  }
   if (env.ACCESS_LOG_V3 !== "true") {
     return res.status(503).json({ error: "Access Log V3 sedang Maintenance.", maintenance: true, feature: "ACCESS_LOG_V3" });
   }
