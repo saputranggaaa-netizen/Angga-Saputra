@@ -19,6 +19,7 @@ import h9 from "../../api/product-catalog";
 import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
 import h12 from "../../api/bnpl-manual-input";
+import h13 from "../../api/access-log-v3";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -33,6 +34,7 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "samsung-promos": h10,
   "store-traffic": h11,
   "bnpl-manual-input": h12,
+  "access-log-v3": h13,
 };
 
 const SERVER_FEATURE_FLAGS = [
@@ -202,7 +204,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags", "access-log-v3"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -211,6 +213,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   }
   const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
   const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
+  if (!isProduction) {
+    for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3"]) {
+      if (runtimeEnv[flag] !== "true" && runtimeEnv[flag] !== "false") runtimeEnv[flag] = "true";
+    }
+  }
+  if (endpoint === "access-log-v3" && runtimeEnv.ACCESS_LOG_V3 !== "true") {
+    return Response.json({ error: "Access Log V3 sedang Maintenance.", maintenance: true, feature: "ACCESS_LOG_V3" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
   if (endpoint === "feedback" && runtimeEnv.TEAM_FEEDBACK_V2 !== "true") {
     return Response.json({ error: "Feedback Tim sementara dalam Maintenance.", maintenance: true, feature: "TEAM_FEEDBACK_V2" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
   }
