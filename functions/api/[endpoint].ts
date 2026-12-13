@@ -211,6 +211,9 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   }
   const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
   const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
+  if (endpoint === "feedback" && runtimeEnv.TEAM_FEEDBACK_V2 !== "true") {
+    return Response.json({ error: "Feedback Tim sementara dalam Maintenance.", maintenance: true, feature: "TEAM_FEEDBACK_V2" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {
