@@ -18,7 +18,7 @@ async function request(method: "GET" | "POST", body?: unknown, signal?: AbortSig
   return data;
 }
 
-export default function BnplManualInput() {
+export default function BnplManualInput({ onSaved }: { onSaved?: () => void }) {
   const [mode, setMode] = useState<Mode>("checking");
   const [invoice, setInvoice] = useState("");
   const [amount, setAmount] = useState("");
@@ -49,6 +49,7 @@ export default function BnplManualInput() {
         ? "Tersimpan di tab BNPL baris " + data.row + (data.date ? " · tanggal " + data.date : " · tanggal mengikuti formula invoice")
         : "Permintaan tersimpan. Verifikasi Sheet tertunda; jangan kirim ulang invoice ini.");
       setInvoice(""); setAmount(""); setTender("");
+      onSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Penyimpanan BNPL gagal.");
     } finally {
