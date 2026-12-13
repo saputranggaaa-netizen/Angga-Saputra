@@ -1009,6 +1009,7 @@ export default function DigiplusOperationalEngine() {
   };
 
   const handleLogout = () => {
+    if (currentSalesId) sendAccessV3Event("session-end", { salesId: currentSalesId });
     void fetch("/api/admin-session", { method: "DELETE" }).catch(() => {});
     if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
     void fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }).catch(() => {});
