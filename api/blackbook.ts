@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { canManageBlackbook } from "../src/lib/blackbookPolicy";
 
 const send = (res: any, status: number, data: any) => res.status(status).json(data);
 const schema = [
@@ -12,7 +13,7 @@ export default async function handler(req: any, res: any) {
   if (env.DIGIPLUS_PRODUCTION_ENABLED === "true" || env.BLACKBOOK !== "true") return send(res, 503, { error: "Blackbook sedang Maintenance.", maintenance: true, feature: "BLACKBOOK" });
   const db = env.DIGIPLUS_PREVIEW_DB, identity = req.identity || null;
   if (!db || typeof db.prepare !== "function") return send(res, 503, { error: "Database Preview Blackbook belum tersedia.", maintenance: true });
-  if (req.method === "GET" && identity?.role !== "Admin") return send(res, 403, { error: "Blackbook hanya dapat dilihat Store Leader/Admin." });
+  if (req.method === "GET" && !canManageBlackbook(identity?.role)) return send(res, 403, { error: "Blackbook hanya dapat dilihat Store Leader/Admin." });
   try {
     for (const sql of schema) await db.prepare(sql).run();
     if (req.method === "GET") {
@@ -22,7 +23,7 @@ export default async function handler(req: any, res: any) {
       return send(res, 200, { entries: rows.results || [], audit: audit.results || [] });
     }
     if (req.method !== "POST") return send(res, 405, { error: "Metode tidak diizinkan." });
-    if (identity?.role !== "Admin") return send(res, 403, { error: "Blackbook hanya dapat dikelola Store Leader/Admin." });
+    if (!canManageBlackbook(identity?.role)) return send(res, 403, { error: "Blackbook hanya dapat dikelola Store Leader/Admin." });
     const body = req.body || {}, now = new Date().toISOString();
     const audit = async (id: string, action: string, data: any) => db.prepare("INSERT INTO preview_blackbook_audit (id,blackbookId,action,details,actorId,actorName,createdAt) VALUES (?,?,?,?,?,?,?)").bind(randomUUID(), id, action, JSON.stringify(data), String(identity.id), String(identity.name), now).run();
     if (body.action === "create") {
