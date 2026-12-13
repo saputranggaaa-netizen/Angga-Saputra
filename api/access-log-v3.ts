@@ -1,0 +1,94 @@
+const TABLE = "preview_access_log_v3";
+const validEvent = new Set(["login-success", "login-failure", "page-open", "heartbeat", "session-end"]);
+const clean = (value: unknown, max = 120) => String(value ?? "").trim().slice(0, max);
+
+function classifyDevice(userAgent: string) {
+  const mobile = /iphone|ipad|ipod|android|mobile/i.test(userAgent);
+  const browser = /Edg\//.test(userAgent) ? "Edge"
+    : /Firefox\//.test(userAgent) ? "Firefox"
+    : /Chrome\//.test(userAgent) ? "Chrome"
+    : /Safari\//.test(userAgent) ? "Safari"
+    : "Other";
+  return { deviceType: mobile ? "Mobile" : "Desktop", browser };
+}
+
+export default async function handler(req: any, res: any) {
+  res.setHeader("Cache-Control", "no-store");
+  const env = req.env || {};
+  if (env.ACCESS_LOG_V3 !== "true") {
+    return res.status(503).json({ error: "Access Log V3 sedang Maintenance.", maintenance: true, feature: "ACCESS_LOG_V3" });
+  }
+  const db = env.DIGIPLUS_PREVIEW_DB;
+  if (!db || typeof db.prepare !== "function") {
+    return res.status(503).json({ error: "Penyimpanan Access Log V3 belum tersedia.", maintenance: true });
+  }
+  if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Metode tidak diizinkan." });
+
+  try {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS ${TABLE} (
+      id TEXT PRIMARY KEY,
+      salesId TEXT NOT NULL,
+      salesName TEXT,
+      event TEXT NOT NULL,
+      deviceId TEXT NOT NULL,
+      deviceType TEXT NOT NULL,
+      browser TEXT NOT NULL,
+      page TEXT,
+      createdAt TEXT NOT NULL
+    )`).run();
+
+    if (req.method === "GET") {
+      if (req.identity?.role !== "Admin") return res.status(403).json({ error: "Access Log hanya untuk Admin." });
+      const query = new URL(req.url, "https://qf01.invalid").searchParams;
+      const where: string[] = [];
+      const values: unknown[] = [];
+      const from = query.get("from") || "";
+      const to = query.get("to") || "";
+      const account = query.get("account") || "";
+      const device = query.get("device") || "";
+      const activity = query.get("activity") || "";
+      if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { where.push("createdAt >= ?"); values.push(from + "T00:00:00.000Z"); }
+      if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+        const next = new Date(to + "T00:00:00.000Z");
+        if (Number.isFinite(next.valueOf())) { next.setUTCDate(next.getUTCDate() + 1); where.push("createdAt < ?"); values.push(next.toISOString()); }
+      }
+      if (account) { where.push("salesId = ?"); values.push(account.slice(0, 20)); }
+      if (device) { where.push("deviceId = ?"); values.push(device.slice(0, 80)); }
+      if (activity && validEvent.has(activity)) { where.push("event = ?"); values.push(activity); }
+      const sql = "SELECT id, salesId, salesName, event, deviceId, deviceType, browser, page, createdAt FROM " + TABLE +
+        (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY createdAt DESC LIMIT 1500";
+      const result = await db.prepare(sql).bind(...values).all();
+      return res.status(200).json({ rows: result.results || [], readAt: new Date().toISOString(), timeZone: "Asia/Jakarta" });
+    }
+
+    const body = req.body || {};
+    const event = clean(body.event, 32);
+    if (!validEvent.has(event)) return res.status(400).json({ error: "Aktivitas tidak dikenal." });
+    const isFailure = event === "login-failure";
+    const identity = req.identity;
+    if (!isFailure && !identity) return res.status(401).json({ error: "Sesi Staff diperlukan." });
+
+    const salesId = isFailure
+      ? (/^\d{4,20}$/.test(clean(body.salesId, 20)) ? clean(body.salesId, 20) : "UNKNOWN")
+      : String(identity.id);
+    if (!isFailure && body.salesId && String(body.salesId) !== salesId) {
+      return res.status(403).json({ error: "Aktivitas hanya dapat dicatat untuk akun yang sedang login." });
+    }
+    const userAgent = clean(req.headers?.["user-agent"], 500);
+    const { deviceType, browser } = classifyDevice(userAgent);
+    const deviceId = clean(body.deviceId, 80);
+    if (!/^[a-f0-9-]{36}$/i.test(deviceId)) return res.status(400).json({ error: "Device ID tidak valid." });
+    const page = event === "page-open" && /^[a-z0-9_-]{1,60}$/i.test(clean(body.page, 60)) ? clean(body.page, 60) : null;
+    if (event === "page-open" && !page) return res.status(400).json({ error: "Kode halaman tidak valid." });
+
+    const createdAt = new Date().toISOString();
+    const id = crypto.randomUUID();
+    await db.prepare(
+      "INSERT INTO " + TABLE + " (id, salesId, salesName, event, deviceId, deviceType, browser, page, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, salesId, isFailure ? null : clean(identity.name), event, deviceId, deviceType, browser, page, createdAt).run();
+    return res.status(202).json({ ok: true });
+  } catch (error) {
+    console.error("Access Log V3 unavailable", error);
+    return res.status(503).json({ error: "Access Log V3 sementara tidak tersedia.", unavailable: true });
+  }
+}
