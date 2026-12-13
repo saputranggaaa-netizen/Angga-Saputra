@@ -63,7 +63,7 @@ export default async function handler(req: any, res: any) {
       const [result, grouped, active] = await Promise.all([
         db.prepare(sql).bind(...values).all(),
         db.prepare("SELECT event, COUNT(*) AS count FROM " + TABLE + (where.length ? " WHERE " + where.join(" AND ") : "") + " GROUP BY event").bind(...values).all(),
-        db.prepare("SELECT COUNT(DISTINCT current.salesId) AS count FROM " + TABLE + " current WHERE current.event = 'login-success' AND current.createdAt >= ? AND NOT EXISTS (SELECT 1 FROM " + TABLE + " ended WHERE ended.deviceId = current.deviceId AND ended.event = 'session-end' AND ended.createdAt >= current.createdAt)").bind(new Date(Date.now() - 15 * 60 * 1000).toISOString()).all(),
+        db.prepare("SELECT COUNT(DISTINCT current.salesId) AS count FROM " + TABLE + " current WHERE current.event IN ('login-success', 'heartbeat', 'page-open') AND current.createdAt >= ? AND NOT EXISTS (SELECT 1 FROM " + TABLE + " ended WHERE ended.deviceId = current.deviceId AND ended.event = 'session-end' AND ended.createdAt >= current.createdAt)").bind(new Date(Date.now() - 15 * 60 * 1000).toISOString()).all(),
       ]);
       const counts = Object.fromEntries((grouped.results || []).map((item: any) => [String(item.event), Number(item.count) || 0]));
       return res.status(200).json({
