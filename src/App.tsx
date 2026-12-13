@@ -14,6 +14,8 @@ import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 import BnplManualInput from "./components/BnplManualInput";
 import AccessLogV3 from "./components/AccessLogV3";
+import SmartIssueInbox from "./components/SmartIssueInbox";
+import { installSmartIssueErrorListeners, reportSmartIssue } from "./lib/smartIssueReporter";
 import StaffScorecard360 from "./components/StaffScorecard360";
 
 function accessV3DeviceId(): string {
@@ -168,7 +170,7 @@ function NirwanaTracking({staff,salesId,salesName,isDark}:{staff:{salesId:string
  const [rows,setRows]=React.useState<any[]>([]);
  const [busy,setBusy]=React.useState(false),[loading,setLoading]=React.useState(true),[message,setMessage]=React.useState(""),[success,setSuccess]=React.useState(false);
  const [error,setError]=React.useState("");
- const load=async()=>{setLoading(true);try{const r=await fetch("/api/nirwana",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"Gagal memuat data");setRows(d.rows||[]);setError("");}catch(e:any){setError(e.message||"Gagal memuat data")}finally{setLoading(false)}};
+ const load=async()=>{setLoading(true);try{const r=await fetch("/api/nirwana",{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"Gagal memuat data");setRows(d.rows||[]);setError("");}catch(e:any){reportSmartIssue("nirwana","READ_FAILED");setError(e.message||"Gagal memuat data")}finally{setLoading(false)}};
  React.useEffect(()=>{load()},[]);
  const roster=React.useMemo(()=>{const m=new Map<string,string>();if(salesId)m.set(salesId,salesName);for(const x of staff)if(x.salesId&&x.name)m.set(x.salesId,x.name);return [...m].sort((a,b)=>a[1].localeCompare(b[1]));},[staff,salesId,salesName]);
  const monthRows=rows.filter(r=>r.date.startsWith(month));
@@ -185,7 +187,7 @@ function NirwanaTracking({staff,salesId,salesName,isDark}:{staff:{salesId:string
  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">⌚ Nirwana · Apple Watch Demo</h2><p className={"text-sm "+muted}>QF01 · Setiap formulir mewakili satu pelanggan yang menerima demo</p></div><button type="button" onClick={()=>window.open("https://wa.me/?text="+encodeURIComponent(share),"_blank")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white">↗ Share WhatsApp</button></div>
  <label className={"block text-sm "+muted}>Periode <input type="month" value={month} onChange={e=>setMonth(e.target.value)} className={"ml-2 rounded-lg border px-2 py-2 "+input}/></label>
  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[["Demo MTD",monthRows.length],["Demo Today",todayRows.length],["Full Demo",full],["Completion",monthRows.length?(full/monthRows.length*100).toFixed(1)+"%":"N/A"]].map(([k,v])=><div key={String(k)} className={"rounded-xl border p-3 "+panel}><p className={"text-xs "+muted}>{k}</p><p className="mt-1 text-xl font-bold">{v}</p></div>)}</div>
- <form className={"space-y-3 rounded-xl border p-4 "+panel} onSubmit={async e=>{e.preventDefault();setBusy(true);setMessage("");setSuccess(false);try{const selected=roster.find(x=>x[0]===chosen);if(!selected)throw Error("Pilih sales terlebih dahulu");const r=await fetch("/api/nirwana",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({date,salesId:chosen,salesName:selected[1],features,notes,createdBy:salesId})}),d=await r.json();if(!r.ok)throw Error(d.error||"Gagal menyimpan");setFeatures([false,false,false,false,false]);setNotes("");setSuccess(true);setMessage("Demo Apple Watch berhasil disimpan ke Google Sheets.");await load();}catch(e:any){setMessage(e.message||"Gagal menyimpan")}finally{setBusy(false)}}}>
+ <form className={"space-y-3 rounded-xl border p-4 "+panel} onSubmit={async e=>{e.preventDefault();setBusy(true);setMessage("");setSuccess(false);try{const selected=roster.find(x=>x[0]===chosen);if(!selected)throw Error("Pilih sales terlebih dahulu");const r=await fetch("/api/nirwana",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({date,salesId:chosen,salesName:selected[1],features,notes,createdBy:salesId})}),d=await r.json();if(!r.ok)throw Error(d.error||"Gagal menyimpan");setFeatures([false,false,false,false,false]);setNotes("");setSuccess(true);setMessage("Demo Apple Watch berhasil disimpan ke Google Sheets.");await load();}catch(e:any){reportSmartIssue("nirwana","WRITE_FAILED");setMessage(e.message||"Gagal menyimpan")}finally{setBusy(false)}}}>
  <h3 className="font-bold">Input Demo Pelanggan</h3>
  <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Tanggal<input type="date" required max={today()} value={date} onChange={e=>setDate(e.target.value)} className={"mt-1 block w-full rounded-lg border p-2 "+input}/></label><label className="text-sm">Nama Sales<select required value={chosen} onChange={e=>setChosen(e.target.value)} className={"mt-1 block w-full rounded-lg border p-2 "+input}><option value="">Pilih sales</option>{roster.map(([id,name])=><option key={id} value={id}>{name} · {id}</option>)}</select></label></div>
  <p className={"text-xs "+muted}>Centang fitur yang benar-benar didemokan kepada pelanggan. Minimal satu fitur.</p>
@@ -255,6 +257,7 @@ type MenuTab =
   | "weekly-sales"
   | "staff-performance"
   | "staff-scorecard"
+  | "smart-issues"
   | "daily-target"
   | "brand-focus"
   | "schedule"
@@ -440,6 +443,7 @@ export default function DigiplusOperationalEngine() {
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
 
   // Theme & Navigation
+  useEffect(()=>installSmartIssueErrorListeners(),[]);
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [activeTab, setActiveTab] = useState<MenuTab>("store-overview");
   const [incentiveChartMode, setIncentiveChartMode] = useState<"stacked" | "grouped">("stacked");
@@ -561,7 +565,7 @@ export default function DigiplusOperationalEngine() {
   const [engError,setEngError]=useState("");
   const [engBusy,setEngBusy]=useState(false);
   const [engPassword,setEngPassword]=useState("");
-  const loadEng=async()=>{try{const r=await fetch("/api/customer-engagement",{cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error);setEngRows(d.rows||[]);setEngError("");}catch(e){setEngError(String(e))}};
+  const loadEng=async()=>{try{const r=await fetch("/api/customer-engagement",{cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error);setEngRows(d.rows||[]);setEngError("");}catch(e){reportSmartIssue("customer-engagement","READ_FAILED");setEngError(String(e))}};
   useEffect(()=>{if(activeTab==="customer-engagement")void loadEng()},[activeTab]);
 
   const [expandedSupplierDetails, setExpandedSupplierDetails] = useState<Record<string,boolean>>({});
@@ -2654,7 +2658,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }, { id: "smart-issues", label: "Issue Inbox (Admin)", icon: ShieldCheck, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
@@ -4049,7 +4053,7 @@ const sums=cats.map(c=>rows.filter(r=>r.category===c).reduce((n,r)=>n+Number(r.q
 const invoices=new Map<string,Set<string>>();sales.forEach(t=>{if(!t.invoice?.trim())return;if(!invoices.has(t.salesId))invoices.set(t.salesId,new Set());invoices.get(t.salesId)!.add(t.invoice.trim().toUpperCase())});
 const grand=new Set(sales.map(t=>t.invoice?.trim().toUpperCase()).filter(Boolean)).size;
 const staff=[...new Set([...invoices.keys(),...rows.map(r=>r.salesId)])].filter(Boolean).map(id=>({id,name:people.get(id)||rows.find(r=>r.salesId===id)?.salesName||id,invoice:invoices.get(id)?.size||0,values:cats.map(c=>rows.filter(r=>r.salesId===id&&r.category===c).reduce((n,r)=>n+Number(r.qty||0),0))})).sort((a,b)=>b.invoice-a.invoice);
-const save=async(e:React.FormEvent)=>{e.preventDefault();setEngBusy(true);try{const r=await fetch("/api/customer-engagement",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({date:engDate,salesId:engStaff,salesName:people.get(engStaff),category:engCategory,qty:Number(engQty),enteredBy:currentSalesId})});const d=await r.json();if(!r.ok)throw Error(d.error);setEngQty("1");await loadEng()}catch(e){setEngError(String(e))}finally{setEngBusy(false)}};
+const save=async(e:React.FormEvent)=>{e.preventDefault();setEngBusy(true);try{const r=await fetch("/api/customer-engagement",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({date:engDate,salesId:engStaff,salesName:people.get(engStaff),category:engCategory,qty:Number(engQty),enteredBy:currentSalesId})});const d=await r.json();if(!r.ok)throw Error(d.error);setEngQty("1");await loadEng()}catch(e){reportSmartIssue("customer-engagement","WRITE_FAILED");setEngError(String(e))}finally{setEngBusy(false)}};
 const remove=async(id:string)=>{if(!window.confirm("Hapus aktivitas ini?"))return;setEngBusy(true);try{const r=await fetch("/api/customer-engagement",{method:"DELETE",headers:{"Content-Type":"application/json","x-admin-access-password":engPassword},body:JSON.stringify({id})});const d=await r.json();if(!r.ok)throw Error(d.error);await loadEng()}catch(e){setEngError(String(e))}finally{setEngBusy(false)}};
 return <div className="space-y-5">
 <div className={`dg-scroll-reveal rounded-3xl border p-5 ${cardBg}`}><h2 className="text-2xl font-bold">Customer Engagement Tracker</h2><p className="opacity-70 text-sm">Manual CX · New Member · Google Review vs unique invoices</p><div className="flex gap-2 mt-4">{[["today","Today"],["week","This Week"],["month","MTD"]].map(([v,l])=><button key={v} onClick={()=>setEngPeriod(v)} className={`px-4 py-2 rounded-xl border ${engPeriod===v?"bg-blue-600 text-white":""}`}>{l}</button>)}</div></div>
@@ -4869,6 +4873,7 @@ return <div className="space-y-5">
 
               {/* TAB 6: FEEDBACK TIM */}
               {activeTab === "staff-scorecard" && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark}/>}
+              {activeTab === "smart-issues" && <SmartIssueInbox role={currentSalesRole} isDark={isDark}/>}
               {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesRole==="Admin"}/>}
 
               {/* TAB 7: BNPL TRANSACTIONS */}
