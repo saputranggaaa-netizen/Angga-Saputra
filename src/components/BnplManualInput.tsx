@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { reportSmartIssue } from "../lib/smartIssueReporter";
 import { Check, CreditCard, LoaderCircle, ShieldAlert } from "lucide-react";
 
 type Mode = "checking" | "ready" | "maintenance" | "unavailable";
@@ -51,6 +52,7 @@ export default function BnplManualInput({ onSaved }: { onSaved?: () => void }) {
       setInvoice(""); setAmount(""); setTender("");
       onSaved?.();
     } catch (err) {
+      reportSmartIssue("bnpl-manual-input","WRITE_FAILED");
       setError(err instanceof Error ? err.message : "Penyimpanan BNPL gagal.");
     } finally {
       window.clearTimeout(timer); setBusy(false);
