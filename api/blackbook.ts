@@ -12,6 +12,7 @@ export default async function handler(req: any, res: any) {
   if (env.DIGIPLUS_PRODUCTION_ENABLED === "true" || env.BLACKBOOK !== "true") return send(res, 503, { error: "Blackbook sedang Maintenance.", maintenance: true, feature: "BLACKBOOK" });
   const db = env.DIGIPLUS_PREVIEW_DB, identity = req.identity || null;
   if (!db || typeof db.prepare !== "function") return send(res, 503, { error: "Database Preview Blackbook belum tersedia.", maintenance: true });
+  if (req.method === "GET" && identity?.role !== "Admin") return send(res, 403, { error: "Blackbook hanya dapat dilihat Store Leader/Admin." });
   try {
     for (const sql of schema) await db.prepare(sql).run();
     if (req.method === "GET") {
