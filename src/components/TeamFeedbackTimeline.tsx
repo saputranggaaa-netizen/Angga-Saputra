@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from "react";
-import { reportSmartIssue } from "./lib/smartIssueReporter";
+import { reportSmartIssue } from "../lib/smartIssueReporter";
 import {MessageSquare,Plus,RefreshCw,MoreHorizontal,Pencil,Trash2,X,Lock,Search,Check,Copy,Heart,ThumbsUp,Flame} from "lucide-react";
 type Feedback={id:string;salesName:string;initials:string;text:string;createdAt:string;updatedAt:string;canEdit:boolean;canDelete:boolean;reactions?:{love:number;thumbs_up:number;fire:number};myReaction?:string|null};
 type Identity={salesId:string;name:string;role:string;canDelete:boolean};

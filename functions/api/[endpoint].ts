@@ -22,6 +22,7 @@ import h12 from "../../api/bnpl-manual-input";
 import h13 from "../../api/access-log-v3";
 import h14 from "../../api/staff-scorecard";
 import h15 from "../../api/blackbook";
+import h16 from "../../api/smart-issue-monitor";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -39,6 +40,7 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log-v3": h13,
   "staff-scorecard": h14,
   "blackbook": h15,
+  "smart-issue-monitor": h16,
 };
 
 const SERVER_FEATURE_FLAGS = [
@@ -208,7 +210,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags", "access-log-v3", "staff-scorecard", "blackbook"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags", "access-log-v3", "staff-scorecard", "blackbook", "smart-issue-monitor"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -218,7 +220,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
   const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
   if (!isProduction) {
-    for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3", "STAFF_SCORECARD", "BLACKBOOK"]) {
+    for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3", "STAFF_SCORECARD", "BLACKBOOK", "SMART_ISSUE_MONITOR", "SMART_SPEC_CARD"]) {
       if (runtimeEnv[flag] !== "true" && runtimeEnv[flag] !== "false") runtimeEnv[flag] = "true";
     }
   }
@@ -300,6 +302,10 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return Response.json({ features: serverFeatureFlags(runtimeEnv) }, { headers: { "Cache-Control": "private, no-store" } });
   }
   if (endpoint === "access-log-v3" && !isProduction) return adaptHandler(request, h13, runtimeEnv, identity || undefined);
+  if (endpoint === "smart-issue-monitor" && !isProduction) {
+    if (runtimeEnv.SMART_ISSUE_MONITOR !== "true") return Response.json({ error: "Smart Issue Monitor sedang Maintenance.", maintenance: true, feature: "SMART_ISSUE_MONITOR" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    return adaptHandler(request, h16, runtimeEnv, identity || undefined);
+  }
   if ((endpoint === "staff-scorecard" || endpoint === "blackbook") && !isProduction) {
     const flag = endpoint === "staff-scorecard" ? "STAFF_SCORECARD" : "BLACKBOOK";
     if (runtimeEnv[flag] !== "true") return Response.json({ error: "Fitur sedang Maintenance.", maintenance: true, feature: flag }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
