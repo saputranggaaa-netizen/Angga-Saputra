@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Clock3, Laptop, RefreshCw, Smartphone, ShieldAlert } from "lucide-react";
 
 type EventRow = {
@@ -6,6 +6,7 @@ type EventRow = {
   deviceId: string; deviceType: string; browser: string; page?: string | null; createdAt: string;
 };
 type LoadState = "idle" | "loading" | "ready" | "maintenance" | "unavailable";
+type AccessStats = { loginSuccess: number; loginFailure: number; pageOpens: number; activeAccounts: number };
 const eventLabel: Record<string, string> = {
   "login-success": "Login berhasil", "login-failure": "Login gagal",
   "page-open": "Halaman dibuka", heartbeat: "Aktivitas aktif", "session-end": "Sesi selesai",
@@ -19,6 +20,7 @@ const formatWib = (value: string) => {
 
 export default function AccessLogV3() {
   const [rows, setRows] = useState<EventRow[]>([]);
+  const [stats, setStats] = useState<AccessStats | null>(null);
   const [state, setState] = useState<LoadState>("idle");
   const [error, setError] = useState("");
   const [readAt, setReadAt] = useState("");
@@ -49,7 +51,7 @@ export default function AccessLogV3() {
         throw error;
       }
       if (!Array.isArray(data.rows)) throw new Error("Format data Access Log V3 tidak valid.");
-      setRows(data.rows); setReadAt(typeof data.readAt === "string" ? data.readAt : new Date().toISOString());
+      setRows(data.rows); setStats(data.stats && typeof data.stats === "object" ? data.stats as AccessStats : null); setReadAt(typeof data.readAt === "string" ? data.readAt : new Date().toISOString());
       setState("ready");
     } catch (cause) {
       const err = cause as Error & { maintenance?: boolean };
@@ -58,14 +60,14 @@ export default function AccessLogV3() {
     } finally { window.clearTimeout(timeout); }
   }, [from, to, account, device, activity, rows.length]);
 
-  const summary = useMemo(() => {
-    const success = rows.filter(row => row.event === "login-success");
-    const failed = rows.filter(row => row.event === "login-failure");
-    const activeCutoff = Date.now() - 15 * 60 * 1000;
-    const active = new Set(success.filter(row => Date.parse(row.createdAt) >= activeCutoff).map(row => row.salesId));
-    const pages = rows.filter(row => row.event === "page-open").length;
-    return { success: success.length, failed: failed.length, active: active.size, pages };
-  }, [rows]);
+  useEffect(() => { void load(); }, []);
+
+  const summary = useMemo(() => ({
+    success: stats?.loginSuccess ?? rows.filter(row => row.event === "login-success").length,
+    failed: stats?.loginFailure ?? rows.filter(row => row.event === "login-failure").length,
+    active: stats?.activeAccounts ?? 0,
+    pages: stats?.pageOpens ?? rows.filter(row => row.event === "page-open").length,
+  }), [rows, stats]);
 
   const card = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900";
   const input = "min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white";
@@ -110,7 +112,7 @@ export default function AccessLogV3() {
           <option value="">Semua aktivitas</option>{Object.entries(eventLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
         <div className="sm:col-span-2 xl:col-span-5 flex items-center justify-between gap-3">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Filter diterapkan dengan Refresh. {readAt ? "Data terakhir: " + formatWib(readAt) : ""}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Filter diterapkan dengan Refresh. {readAt ? "Data terakhir: " + formatWib(readAt) : ""}{rows.length >= 1500 ? " · Timeline dibatasi 1.500 baris; angka ringkasan tetap dihitung penuh." : ""}</p>
           <button type="button" onClick={() => void load()} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700">Terapkan</button>
         </div>
       </div>
