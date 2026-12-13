@@ -18,6 +18,7 @@ import h8 from "../../api/price-list-documents";
 import h9 from "../../api/product-catalog";
 import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
+import h12 from "../../api/bnpl-manual-input";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -31,7 +32,16 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "product-catalog": h9,
   "samsung-promos": h10,
   "store-traffic": h11,
+  "bnpl-manual-input": h12,
 };
+
+const SERVER_FEATURE_FLAGS = [
+  "BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3",
+  "STAFF_SCORECARD", "BLACKBOOK", "SMART_SPEC_CARD",
+] as const;
+function serverFeatureFlags(env: Record<string, unknown>) {
+  return Object.fromEntries(SERVER_FEATURE_FLAGS.map((name) => [name, env[name] === "true"]));
+}
 function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -192,7 +202,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -262,6 +272,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   const identity = await resolvePreviewRequestIdentity(request, runtimeEnv);
   if (!identity) return rejected(401, "Sesi staff diperlukan.");
 
+  if (endpoint === "feature-flags") {
+    if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
+    return Response.json({ features: serverFeatureFlags(runtimeEnv) }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (endpoint === "bnpl-manual-input" && runtimeEnv.BNPL_MANUAL_INPUT !== "true") {
+    return Response.json({ error: "Input manual BNPL sedang dalam Maintenance.", maintenance: true, feature: "BNPL_MANUAL_INPUT" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   if (isProduction) {
     if (endpoint === "dashboard-session") {
       if (method !== "GET") return rejected(405, "Metode tidak diizinkan.");
@@ -287,6 +305,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (identity.role !== "Admin") return rejected(403, "RAW Sales dan Product Master hanya untuk Admin Preview.");
     return adaptHandler(request, h1, runtimeEnv);
   }
+  if (endpoint === "bnpl-manual-input") return adaptHandler(request, h12, runtimeEnv, identity);
   if (endpoint === "access-log") return adaptHandler(request, h0, runtimeEnv);
   if (endpoint === "price-catalog-upload" && url.searchParams.get("inventory") !== "1" && method !== "GET") {
     if (identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin Preview.");

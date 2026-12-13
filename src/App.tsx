@@ -12,6 +12,7 @@ import CheatsheetPromo from "./CheatsheetPromo";
 import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
+import BnplManualInput from "./components/BnplManualInput";
 
 const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
@@ -4994,6 +4995,8 @@ return <div className="space-y-5">
                         </span>
                       </div>
                     </div>
+
+                    <BnplManualInput />
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                       {bnplSummary.tenders.map((td, idx) => (
