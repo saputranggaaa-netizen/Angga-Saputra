@@ -14,6 +14,7 @@ import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 import BnplManualInput from "./components/BnplManualInput";
 import AccessLogV3 from "./components/AccessLogV3";
+import StaffScorecard360 from "./components/StaffScorecard360";
 
 function accessV3DeviceId(): string {
   try {
@@ -253,6 +254,7 @@ type MenuTab =
   | "store-overview"
   | "weekly-sales"
   | "staff-performance"
+  | "staff-scorecard"
   | "daily-target"
   | "brand-focus"
   | "schedule"
@@ -2635,6 +2637,7 @@ Indosat IM3 : ${isatText}`;
     { id: "mom-comparison", label: "MTM / LFL Comparison", icon: ChartLine, group: "Dashboard" },
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
+    { id: "staff-scorecard", label: "Staff Scorecard 360°", icon: Target, group: "Dashboard" },
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
     { id: "stock-on-hand", label: "Stock on Hand", icon: Package, group: "Operations" },
     { id: "price-center", label: "Price List & Promo", icon: Tags, group: "Operations" },
@@ -4865,6 +4868,7 @@ return <div className="space-y-5">
               )}
 
               {/* TAB 6: FEEDBACK TIM */}
+              {activeTab === "staff-scorecard" && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark}/>}
               {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesRole==="Admin"}/>}
 
               {/* TAB 7: BNPL TRANSACTIONS */}

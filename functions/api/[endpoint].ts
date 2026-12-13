@@ -20,6 +20,8 @@ import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
 import h12 from "../../api/bnpl-manual-input";
 import h13 from "../../api/access-log-v3";
+import h14 from "../../api/staff-scorecard";
+import h15 from "../../api/blackbook";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -35,11 +37,13 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "store-traffic": h11,
   "bnpl-manual-input": h12,
   "access-log-v3": h13,
+  "staff-scorecard": h14,
+  "blackbook": h15,
 };
 
 const SERVER_FEATURE_FLAGS = [
   "BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3",
-  "STAFF_SCORECARD", "BLACKBOOK", "SMART_SPEC_CARD",
+  "STAFF_SCORECARD", "BLACKBOOK", "SMART_SPEC_CARD", "SMART_ISSUE_MONITOR",
 ] as const;
 function serverFeatureFlags(env: Record<string, unknown>) {
   return Object.fromEntries(SERVER_FEATURE_FLAGS.map((name) => [name, env[name] === "true"]));
@@ -204,7 +208,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags", "access-log-v3"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "feature-flags", "access-log-v3", "staff-scorecard", "blackbook"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -214,7 +218,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
   const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
   if (!isProduction) {
-    for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3"]) {
+    for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3", "STAFF_SCORECARD", "BLACKBOOK"]) {
       if (runtimeEnv[flag] !== "true" && runtimeEnv[flag] !== "false") runtimeEnv[flag] = "true";
     }
   }
@@ -296,6 +300,11 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return Response.json({ features: serverFeatureFlags(runtimeEnv) }, { headers: { "Cache-Control": "private, no-store" } });
   }
   if (endpoint === "access-log-v3" && !isProduction) return adaptHandler(request, h13, runtimeEnv, identity || undefined);
+  if ((endpoint === "staff-scorecard" || endpoint === "blackbook") && !isProduction) {
+    const flag = endpoint === "staff-scorecard" ? "STAFF_SCORECARD" : "BLACKBOOK";
+    if (runtimeEnv[flag] !== "true") return Response.json({ error: "Fitur sedang Maintenance.", maintenance: true, feature: flag }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    return adaptHandler(request, endpoint === "staff-scorecard" ? h14 : h15, runtimeEnv, identity || undefined);
+  }
 
   if (endpoint === "bnpl-manual-input" && runtimeEnv.BNPL_MANUAL_INPUT !== "true") {
     return Response.json({ error: "Input manual BNPL sedang dalam Maintenance.", maintenance: true, feature: "BNPL_MANUAL_INPUT" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
@@ -604,11 +613,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
     if (method === "GET") {
       await database.prepare("CREATE TABLE IF NOT EXISTS preview_feedback_reactions (feedbackId TEXT NOT NULL, salesId TEXT NOT NULL, reaction TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(feedbackId, salesId))").run();
-      const [sourceRows, localRows, reactionRows] = await Promise.all([
-        readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"]),
+      const [sourceResult, localRows, reactionRows] = await Promise.all([
+        readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"])
+          .then(rows => ({ ok: true as const, rows }))
+          .catch(error => ({ ok: false as const, code: error instanceof Error && /^SHEETS_[A-Z_]+(?:_[0-9]{3})?$/.test(error.message) ? error.message : "SHEETS_READ_FAILED" })),
         database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>(),
         database.prepare("SELECT feedbackId, salesId, reaction FROM preview_feedback_reactions").all<any>(),
       ]);
+      const sourceRows = sourceResult.ok ? sourceResult.rows : null;
       const reactionMap = new Map<string, { love: number; thumbs_up: number; fire: number; myReaction: string | null }>();
       for (const row of reactionRows.results || []) {
         const value = reactionMap.get(row.feedbackId) || { love: 0, thumbs_up: 0, fire: 0, myReaction: null };
@@ -622,12 +634,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       };
       const testFeedbacks = (localRows.results || []).map((row: any) => withReactions({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC", source: "Preview test" }));
       const expectedHeader = ["ID", "Sales ID", "Sales Name", "Sentiment", "Feedback", "Created At", "Status", "Updated At"];
-      const sourceAvailable = (sourceRows || [])[0]?.slice(0, 8).map((value: unknown) => String(value || "").trim()).join("|") === expectedHeader.join("|");
+      const sourceHeaderMatches = (sourceRows || [])[0]?.slice(0, 8).map((value: unknown) => String(value || "").trim()).join("|") === expectedHeader.join("|");
+      const sourceAvailable = sourceResult.ok && sourceHeaderMatches;
+      const sourceError = sourceAvailable ? null : !sourceResult.ok ? sourceResult.code : "SHEETS_HEADER_MISMATCH";
       const originalFeedbacks = sourceAvailable ? (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[6] !== "Deleted").map((row: any[]) => {
         const name = String(row[2] || "Staff").trim() || "Staff";
         return withReactions({ id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" });
       }) : [];
-      return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true, sourceStatus: sourceAvailable ? "available" : "unavailable", sourceFeedbackCount: originalFeedbacks.length });
+      return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true, sourceStatus: sourceAvailable ? "available" : "unavailable", sourceError, sourceFeedbackCount: originalFeedbacks.length });
     }
     if (!identity) return rejected(401, "Sesi staff diperlukan.");
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -638,7 +652,9 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       if (!feedbackId || !["love", "thumbs_up", "fire"].includes(String(requested))) return respond({ error: "Reaction tidak valid." }, 400);
       const testTarget = await database.prepare("SELECT id FROM preview_feedback WHERE id = ?").bind(feedbackId).all<any>();
       if (!testTarget.results?.length) {
-        const [sourceIds] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A2:A"]);
+        let sourceIds: unknown[][] = [];
+        try { [sourceIds] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A2:A"]); }
+        catch { return respond({ error: "Sumber Feedback Google Sheets tidak tersedia.", sourceStatus: "unavailable" }, 503); }
         if (!(sourceIds || []).some((row: any[]) => String(row[0] || "") === feedbackId)) return respond({ error: "Feedback tidak ditemukan." }, 404);
       }
       const existing = await database.prepare("SELECT reaction FROM preview_feedback_reactions WHERE feedbackId = ? AND salesId = ?").bind(feedbackId, identity.id).all<any>();
