@@ -15,7 +15,7 @@ export default function TeamFeedbackTimeline({salesId,salesName,isAdmin}:{salesI
   if(reading.current||lock.current)return;
   if(silent&&Date.now()-lastRead.current<45000)return;
   reading.current=true;lastRead.current=Date.now();const n=++seq.current;if(!silent)setLoading(true);
-  try{const d=await request();if(n===seq.current){setItems(d.feedbacks||[]);setIdentity(d.identity||null);setLoaded(true);setReadError("")}}
+  try{const d=await request();if(n===seq.current){setItems(d.feedbacks||[]);setIdentity(d.identity||null);setLoaded(true);setReadError(d.sourceStatus==="unavailable"?"Sumber FEEDBACK TIM Google Sheets tidak dapat dibaca; data lama belum dimuat. Data Preview tetap terpisah.":"")}}
   catch(e:any){if(n===seq.current)setReadError(e.message)}
   finally{if(n===seq.current){reading.current=false;setLoading(false)}}
  };
