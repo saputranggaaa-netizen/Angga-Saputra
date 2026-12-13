@@ -1,7 +1,8 @@
 const tokenUrl = "https://oauth2.googleapis.com/token";
 const readScope = "https://www.googleapis.com/auth/spreadsheets.readonly";
-// Read-only QF01 source tabs. These IDs are pinned to the existing workbook.
+// Dashboard reads QF01 read-only; financing uses the isolated Preview test workbook.
 const PREVIEW_QF01_SHEET_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
+const PREVIEW_TEST_QF01_SHEET_ID = "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk";
 const defaultTabs = {
   sales: { sheetId: 602901290, endColumnIndex: 24 },       // DATABASE A:X
   financing: { sheetId: 2697970, endColumnIndex: 7 },      // BNPL DATABASE A:G
@@ -112,7 +113,7 @@ const headers = { "Cache-Control": "private, no-store" };
 
   // The isolated Preview host reads the existing QF01 workbook using the
   // read-only Google service account. All writes remain routed to Preview D1.
-  const sheetId = PREVIEW_QF01_SHEET_ID;
+  const sheetId = name === "financing" ? PREVIEW_TEST_QF01_SHEET_ID : PREVIEW_QF01_SHEET_ID;
   const credentials = env.DIGIPLUS_DASHBOARD_READER_JSON;
   if (typeof credentials !== "string") {
     return error("Sumber data dashboard belum dikonfigurasi.", 503);

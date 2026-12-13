@@ -9,6 +9,13 @@ const HEADER_ROW = 13;
 
 const clean = (value: unknown) => String(value ?? "").trim();
 const invoiceKey = (value: unknown) => clean(value).replace(/\.0$/, "");
+const rupiahValue = (value: unknown) => {
+  if (typeof value === "number") return Number.isSafeInteger(value) ? value : NaN;
+  const raw = clean(value);
+  if (!raw) return NaN;
+  const parsed = Number(raw.replace(/[^0-9-]/g, ""));
+  return Number.isSafeInteger(parsed) ? parsed : NaN;
+};
 const isBlank = (value: unknown) => value === undefined || value === null || clean(value) === "";
 const json = (res: any, status: number, body: unknown) => res.status(status).json(body);
 
@@ -53,25 +60,52 @@ export default async function handler(req: any, res: any) {
 
     const [tableResult, invoiceResult] = await Promise.all([
       readGoogleSheetsBatch(env, spreadsheetId, ["'BNPL'!F14:I1008"], "FORMULA"),
-      readGoogleSheetsBatch(env, spreadsheetId, ["'DATABASE'!D1:D16352"], "UNFORMATTED_VALUE"),
+      readGoogleSheetsBatch(env, spreadsheetId, ["'DATABASE'!D1:I16352"], "UNFORMATTED_VALUE"),
     ]);
     const tableRows = tableResult?.[0] || [];
     const invoiceRows = invoiceResult?.[0] || [];
-    const sourceInvoices = new Set((invoiceRows || []).map(row => invoiceKey(row?.[0])).filter(Boolean));
-    if (!sourceInvoices.has(invoice)) {
+    const sourceTotals = new Map<string, number>();
+    const invalidSourceInvoices = new Set<string>();
+    for (const row of invoiceRows) {
+      const sourceInvoice = invoiceKey(row?.[0]);
+      if (!sourceInvoice) continue;
+      const lineAmount = rupiahValue(row?.[5]);
+      if (!Number.isSafeInteger(lineAmount) || lineAmount < 0) {
+        invalidSourceInvoices.add(sourceInvoice);
+        continue;
+      }
+      sourceTotals.set(sourceInvoice, (sourceTotals.get(sourceInvoice) || 0) + lineAmount);
+    }
+    if (!sourceTotals.has(invoice)) {
       return json(res, 422, { error: "Invoice belum ditemukan di DATABASE. Tidak ada data yang ditulis." });
+    }
+    const sourceTotal = sourceTotals.get(invoice) || 0;
+    if (invalidSourceInvoices.has(invoice) || !Number.isSafeInteger(sourceTotal) || sourceTotal <= 0) {
+      return json(res, 422, { error: "Nominal invoice di DATABASE belum valid. Tidak ada data yang ditulis." });
     }
 
     let targetRow = 0;
+    let existingTenderTotal = 0;
     for (let i = 0; i < (tableRows || []).length; i++) {
       const row = tableRows[i] || [];
       const dateFormula = clean(row[0]);
       const existingInvoice = invoiceKey(row[1]);
+      const existingTender = clean(row[3]);
       if (existingInvoice === invoice) {
-        return json(res, 409, { error: "Invoice sudah tercatat pada tab BNPL." });
+        if (existingTender === tender) {
+          return json(res, 409, { error: "Invoice dan tender sudah tercatat pada tab BNPL." });
+        }
+        const existingAmount = rupiahValue(row[2]);
+        if (!Number.isSafeInteger(existingAmount) || existingAmount <= 0) {
+          return json(res, 503, { error: "Nominal BNPL existing tidak dapat diverifikasi. Tidak ada data yang ditulis.", unavailable: true });
+        }
+        existingTenderTotal += existingAmount;
       }
       const rowIsEmpty = isBlank(row[1]) && isBlank(row[2]) && isBlank(row[3]);
       if (!targetRow && rowIsEmpty && dateFormula.startsWith("=")) targetRow = FIRST_ROW + i;
+    }
+    if (!Number.isSafeInteger(existingTenderTotal) || existingTenderTotal + amount > sourceTotal) {
+      return json(res, 422, { error: "Total tender BNPL melebihi nominal invoice di DATABASE. Tidak ada data yang ditulis." });
     }
     if (!targetRow || targetRow > LAST_ROW) {
       return json(res, 503, { error: "Tidak ditemukan baris BNPL kosong dengan formula tanggal. Tidak ada data yang ditulis.", unavailable: true });

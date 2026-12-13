@@ -944,6 +944,21 @@ export default function DigiplusOperationalEngine() {
     return () => salesRequest.current?.abort();
   }, [selectedMonth, isLoggedIn, currentSalesId]);
 
+  useEffect(() => {
+    if (!isLoggedIn || !currentSalesId) return;
+    sendAccessV3Event("page-open", { salesId: currentSalesId, page: activeTab });
+  }, [isLoggedIn, currentSalesId, activeTab]);
+
+  useEffect(() => {
+    if (!isLoggedIn || !currentSalesId) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        sendAccessV3Event("heartbeat", { salesId: currentSalesId });
+      }
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [isLoggedIn, currentSalesId]);
+
   const applyTheme = (mode: ThemeMode) => {
     setTheme(mode);
     if (typeof window !== "undefined") {
@@ -997,6 +1012,7 @@ export default function DigiplusOperationalEngine() {
       const identity = await loadDashboardIdentity();
       if (identity.id !== cleanId) throw new Error("Sales ID tidak dikenali pada data Preview.");
       applyIdentity(identity);
+      sendAccessV3Event("login-success", { salesId: identity.id });
       setShowWelcome(true);
       setPasswordInput("");
     } catch (error) {
