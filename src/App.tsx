@@ -13,6 +13,30 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 import BnplManualInput from "./components/BnplManualInput";
+import AccessLogV3 from "./components/AccessLogV3";
+
+function accessV3DeviceId(): string {
+  try {
+    const key = "digiplus_access_device_v3";
+    const saved = localStorage.getItem(key) || "";
+    if (/^[a-f0-9-]{36}$/i.test(saved)) return saved;
+    const value = crypto.randomUUID();
+    localStorage.setItem(key, value);
+    return value;
+  } catch { return ""; }
+}
+function sendAccessV3Event(event: string, data: Record<string, unknown> = {}) {
+  try {
+    const deviceId = accessV3DeviceId();
+    if (!deviceId) return;
+    void fetch("/api/access-log-v3", {
+      method: "POST", cache: "no-store", keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...data, event, deviceId }),
+      signal: AbortSignal.timeout(2500),
+    }).catch(() => {});
+  } catch { /* Access Log is best-effort and must never block login or navigation. */ }
+}
 
 const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
@@ -523,113 +547,6 @@ export default function DigiplusOperationalEngine() {
   const [currentSalesId, setCurrentSalesId] = useState<string>("");
   const [currentSalesName, setCurrentSalesName] = useState<string>("");
   const [currentSalesRole, setCurrentSalesRole] = useState<DashboardIdentity["role"]>("Staff");
-  const [accessRows, setAccessRows] = useState<string[][]>([]);
-  const [activityRows, setActivityRows] = useState<string[][]>([]);
-  const [accessPassword, setAccessPassword] = useState("");
-  const [accessError, setAccessError] = useState("");
-  const [accessSearch, setAccessSearch] = useState("");
-  const [accessLoading, setAccessLoading] = useState(false);
-  const loadAccessLog = async () => {
-    setAccessLoading(true); setAccessError("");
-    try {
-      const response = await fetch("/api/access-log", { headers: { "x-admin-access-password": accessPassword } });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Tidak dapat memuat Access Log");
-      setAccessRows((data.rows || []).slice(1).reverse());
-      setActivityRows((data.activityRows || []).slice(1));
-    } catch (error) {
-      setAccessRows([]);
-      setAccessError(error instanceof Error ? error.message : "Gagal memuat data");
-    } finally { setAccessLoading(false); }
-  };
-  // Session duration is estimated from 60-second heartbeats while the tab is visible
-  // and the user has interacted within the last five minutes.
-  useEffect(() => {
-    if (!isLoggedIn || !currentSalesId) return;
-    const sessionId = crypto.randomUUID();
-    let lastInteraction = Date.now();
-    let lastTick = Date.now();
-    const onInteraction = () => { lastInteraction = Date.now(); };
-    const post = (event: string, activeSeconds = 0) => {
-      const payload = JSON.stringify({
-        event, sessionId, salesId: currentSalesId, salesName: currentSalesName,
-        activeSeconds, tabStatus: document.visibilityState
-      });
-      if (event === "end" && navigator.sendBeacon) {
-        navigator.sendBeacon("/api/access-log", new Blob([payload], { type: "application/json" }));
-      } else {
-        void fetch("/api/access-log", { method: "POST", headers: { "content-type": "application/json" }, body: payload, keepalive: event === "end" }).catch(() => {});
-      }
-    };
-    const tick = () => {
-      const now = Date.now();
-      const elapsed = Math.min(60, Math.max(0, Math.round((now - lastTick) / 1000)));
-      const active = document.visibilityState === "visible" && now - lastInteraction < 5 * 60 * 1000;
-      // Hidden tabs contribute no active duration and should not invoke the server.
-      if (document.visibilityState === "visible") post("heartbeat", active ? elapsed : 0);
-      lastTick = now;
-    };
-    const events = ["pointerdown", "keydown", "scroll", "touchstart"];
-    events.forEach(name => window.addEventListener(name, onInteraction, { passive: true }));
-    const onVisibility = () => { if (document.visibilityState === "visible") { lastInteraction = Date.now(); lastTick = Date.now(); } };
-    document.addEventListener("visibilitychange", onVisibility);
-    post("start");
-    const timer = window.setInterval(tick, 60000);
-    const onPageHide = () => post("end");
-    window.addEventListener("pagehide", onPageHide);
-    return () => {
-      window.clearInterval(timer);
-      events.forEach(name => window.removeEventListener(name, onInteraction));
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onPageHide);
-      post("end");
-    };
-  }, [isLoggedIn, currentSalesId, currentSalesName]);
-
-  const staffActivity = useMemo(() => {
-    const sessions = new Map<string, { id: string; name: string; duration: number; last: number; ended: boolean }>();
-    for (const row of activityRows) {
-      const [timestamp, session, id, name, event, seconds] = row;
-      if (!session || !id) continue;
-      const time = Date.parse(timestamp);
-      if (!Number.isFinite(time)) continue;
-      const prev = sessions.get(session) || { id, name, duration: 0, last: 0, ended: false };
-      if (event === "heartbeat") prev.duration += Math.min(60, Math.max(0, Number(seconds) || 0));
-      if (time >= prev.last) { prev.last = time; prev.ended = event === "end"; }
-      sessions.set(session, prev);
-    }
-    const staff = new Map<string, { id: string; name: string; duration: number; last: number; online: boolean }>();
-    for (const session of sessions.values()) {
-      const prev = staff.get(session.id) || { id: session.id, name: session.name, duration: 0, last: 0, online: false };
-      prev.duration += session.duration;
-      if (session.last >= prev.last) { prev.last = session.last; prev.name = session.name; }
-      if (!session.ended && Date.now() - session.last < 150000) prev.online = true;
-      staff.set(session.id, prev);
-    }
-    return [...staff.values()].sort((a, b) => b.last - a.last);
-  }, [activityRows]);
-
-  const accessRanking = useMemo(() => {
-    const day = (iso:string) => {const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(d):""};
-    const today=day(new Date().toISOString());
-    const map=new Map<string,{id:string;name:string;duration:number;loginsToday:number;lastLogin:number;online:boolean}>();
-    staffActivity.forEach(x=>map.set(x.id,{id:x.id,name:x.name,duration:x.duration,loginsToday:0,lastLogin:0,online:x.online}));
-    accessRows.forEach(row=>{const [timestamp,,,id,name]=row;const time=Date.parse(timestamp);if(!id||!Number.isFinite(time))return;const x=map.get(id)||{id,name:name||"Sales "+id,duration:0,loginsToday:0,lastLogin:0,online:false};if(day(timestamp)===today)x.loginsToday++;if(time>x.lastLogin){x.lastLogin=time;x.name=name||x.name}map.set(id,x)});
-    return [...map.values()].sort((a,b)=>b.duration-a.duration||b.loginsToday-a.loginsToday||b.lastLogin-a.lastLogin);
-  },[staffActivity,accessRows]);
-  const recordAccess = async (salesId: string, salesName: string) => {
-    try {
-      const response = await fetch("/api/access-log", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ salesId, salesName })
-      });
-      if (!response.ok) console.warn("Access Log tidak tersimpan (HTTP " + response.status + ")");
-    } catch {
-      console.warn("Access Log tidak dapat dihubungi");
-    }
-  };
-
   // Live Spreadsheet Data & Targets
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
   const [bnplRecords, setBnplRecords] = useState<BnplRecord[]>([]);
@@ -1052,8 +969,8 @@ export default function DigiplusOperationalEngine() {
     e.preventDefault();
     if (loginPending.current) return;
     const cleanId = salesIdInput.trim();
-    if (!cleanId) { setLoginErr("Harap masukkan Sales ID Anda!"); return; }
-    if (cleanId !== ADMIN_ID && passwordInput !== "Welcome@123") { setLoginErr("Kata sandi tidak sesuai."); return; }
+    if (!cleanId) { sendAccessV3Event("login-failure", { salesId: "" }); setLoginErr("Harap masukkan Sales ID Anda!"); return; }
+    if (cleanId !== ADMIN_ID && passwordInput !== "Welcome@123") { sendAccessV3Event("login-failure", { salesId: cleanId }); setLoginErr("Kata sandi tidak sesuai."); return; }
     loginPending.current = true;
     setLoginErr("");
     try {
@@ -1082,8 +999,8 @@ export default function DigiplusOperationalEngine() {
       applyIdentity(identity);
       setShowWelcome(true);
       setPasswordInput("");
-      if (identity.role === "Admin") void recordAccess(identity.id, identity.name);
     } catch (error) {
+      sendAccessV3Event("login-failure", { salesId: cleanId });
       if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
       localStorage.removeItem("digi_ops_user");
       localStorage.removeItem("digi_ops_name");
@@ -3254,48 +3171,7 @@ Indosat IM3 : ${isatText}`;
           ) : (
             <>
               {/* TAB 1: OVERVIEW STORE */}
-              {activeTab === "access-log" && currentSalesRole === "Admin" && (
-                <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
-                  <h2 className="font-black text-lg text-slate-950 dark:text-white">🔐 Access Log — Riwayat Login</h2>
-                  <p className="text-sm text-slate-700 dark:text-slate-300">Khusus admin. Masukkan password Access Log yang berbeda dari password login sales.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <input type="password" placeholder="Password khusus Access Log" value={accessPassword} onChange={e=>setAccessPassword(e.target.value)} className="p-2 rounded-lg border bg-white text-slate-950 dark:bg-slate-800 dark:text-white" />
-                    <button disabled={!accessPassword || accessLoading} onClick={()=>void loadAccessLog()} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold disabled:opacity-50">{accessLoading ? "Memuat..." : "Buka / Refresh"}</button>
-                  </div>
-                  {accessError && <p className="text-rose-600 text-sm">{accessError}</p>}
-                  <section className="space-y-3">
-                    <h3 className="font-black text-slate-950 dark:text-white">🏆 Ranking Aktivitas Staff</h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">Ranking berdasarkan estimasi total durasi aktif dari heartbeat. Login hari ini dihitung menurut tanggal WIB.</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[["Staff Tercatat",accessRanking.length],["Login Hari Ini",accessRanking.reduce((n,x)=>n+x.loginsToday,0)],["Online",accessRanking.filter(x=>x.online).length]].map(([label,value])=><div key={label} className={`rounded-xl border p-3 ${innerBg}`}><p className="text-xs text-slate-600 dark:text-slate-300">{label}</p><p className="text-xl font-black text-slate-950 dark:text-white">{value}</p></div>)}
-                    </div>
-                    <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-xs text-slate-900 dark:text-slate-100">
-                      <thead><tr>{["Rank","Sales ID","Nama Staff","Total Durasi Aktif","Login Hari Ini","Login Terakhir (WIB)","Status"].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead>
-                      <tbody>{accessRanking.filter(x=>(x.id+" "+x.name).toLowerCase().includes(accessSearch.toLowerCase())).map((x,i)=><tr key={x.id} className="border-t border-slate-300 dark:border-slate-700">
-                        <td className="p-2 font-black text-sky-600 dark:text-sky-400">#{i+1}</td><td className="p-2">{x.id}</td><td className="p-2 font-semibold">{x.name}</td><td className="p-2">{Math.floor(x.duration/3600)}j {Math.floor(x.duration%3600/60)}m</td><td className="p-2">{x.loginsToday}x</td><td className="p-2">{x.lastLogin?new Date(x.lastLogin).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"}):"Belum tercatat"}</td><td className="p-2">{x.online?"🟢 Online":"⚪ Offline"}</td>
-                      </tr>)}</tbody>
-                    </table>{accessRanking.length===0&&<p className="p-3 text-sm text-slate-500">Belum ada aktivitas staff yang tercatat.</p>}</div>
-                  </section>
-                  <div className="space-y-2">
-                    <h3 className="font-black text-slate-950 dark:text-white">📡 Staff Activity Monitor</h3>
-                    <p className="text-xs text-slate-700 dark:text-slate-300">Estimasi durasi aktif berdasarkan heartbeat 60 detik saat tab terlihat dan tidak idle. Klik Refresh untuk memperbarui status.</p>
-                    <div className="overflow-x-auto"><table className="w-full min-w-[550px] text-xs text-slate-900 dark:text-slate-100">
-                      <thead><tr>{["Sales ID", "Nama Staff", "Durasi Aktif", "Terakhir Aktif (WIB)", "Status"].map(h => <th key={h} className="p-2 text-left">{h}</th>)}</tr></thead>
-                      <tbody>{staffActivity.filter(item => (item.id + " " + item.name).toLowerCase().includes(accessSearch.toLowerCase())).map(item => <tr key={item.id} className="border-t border-slate-300 dark:border-slate-700">
-                        <td className="p-2">{item.id}</td><td className="p-2">{item.name}</td>
-                        <td className="p-2">{Math.floor(item.duration / 3600)}j {Math.floor(item.duration % 3600 / 60)}m</td>
-                        <td className="p-2">{new Date(item.last).toLocaleString("id-ID", {timeZone:"Asia/Jakarta"})}</td>
-                        <td className="p-2">{item.online ? "🟢 Online" : "⚪ Offline"}</td>
-                      </tr>)}</tbody>
-                    </table></div>
-                  </div>
-                  <input placeholder="Cari Sales ID / Nama" value={accessSearch} onChange={e=>setAccessSearch(e.target.value)} className="p-2 rounded-lg border bg-white text-slate-950 dark:bg-slate-800 dark:text-white" />
-                  <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-xs text-slate-900 dark:text-slate-100">
-                    <thead><tr>{["Tanggal","Waktu WIB","Sales ID","Nama Sales","Lokasi","Status Lokasi"].map(h=><th key={h} className="p-3 text-left">{h}</th>)}</tr></thead>
-                    <tbody>{accessRows.filter(row=>row.slice(3,5).join(" ").toLowerCase().includes(accessSearch.toLowerCase())).map((row,i)=><tr key={i} className="border-t border-slate-300 dark:border-slate-700">{[row[1],row[2],row[3],row[4],row[5],row[6]].map((v,j)=><td key={j} className="p-3">{v || "—"}</td>)}</tr>)}</tbody>
-                  </table></div>
-                </div>
-              )}
+              {activeTab === "access-log" && currentSalesRole === "Admin" && <AccessLogV3 />}
               {activeTab === "nirwana" && <NirwanaTracking staff={staffList} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesRole==="Admin"} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesRole==="Admin"} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
