@@ -599,18 +599,55 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     const respond = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
     const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
     if (method === "GET") {
-      const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"]);
-      const { results } = await database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>();
-      const testFeedbacks = results.map(row => ({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC", source: "Preview test" }));
+      await database.prepare("CREATE TABLE IF NOT EXISTS preview_feedback_reactions (feedbackId TEXT NOT NULL, salesId TEXT NOT NULL, reaction TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(feedbackId, salesId))").run();
+      const [sourceRows, localRows, reactionRows] = await Promise.all([
+        readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"]),
+        database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>(),
+        database.prepare("SELECT feedbackId, salesId, reaction FROM preview_feedback_reactions").all<any>(),
+      ]);
+      const reactionMap = new Map<string, { love: number; thumbs_up: number; fire: number; myReaction: string | null }>();
+      for (const row of reactionRows.results || []) {
+        const value = reactionMap.get(row.feedbackId) || { love: 0, thumbs_up: 0, fire: 0, myReaction: null };
+        if (Object.hasOwn(value, row.reaction)) value[row.reaction as "love" | "thumbs_up" | "fire"]++;
+        if (row.salesId === identity?.id) value.myReaction = row.reaction;
+        reactionMap.set(row.feedbackId, value);
+      }
+      const withReactions = (row: any) => {
+        const { myReaction, ...reactions } = reactionMap.get(String(row.id)) || { love: 0, thumbs_up: 0, fire: 0, myReaction: null };
+        return { ...row, reactions, myReaction };
+      };
+      const testFeedbacks = (localRows.results || []).map((row: any) => withReactions({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC", source: "Preview test" }));
       const originalFeedbacks = (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[6] !== "Deleted").map((row: any[]) => {
         const name = String(row[2] || "Staff").trim() || "Staff";
-        return { id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" };
+        return withReactions({ id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" });
       });
       return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true });
     }
     if (!identity) return rejected(401, "Sesi staff diperlukan.");
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return respond({ error: "Input feedback tidak valid." }, 400);
+    if (method === "POST" && body.action === "react") {
+      const feedbackId = typeof body.feedbackId === "string" ? body.feedbackId.trim().slice(0, 120) : "";
+      const requested = body.reaction;
+      if (!feedbackId || !["love", "thumbs_up", "fire"].includes(String(requested))) return respond({ error: "Reaction tidak valid." }, 400);
+      const testTarget = await database.prepare("SELECT id FROM preview_feedback WHERE id = ?").bind(feedbackId).all<any>();
+      if (!testTarget.results?.length) {
+        const [sourceIds] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A2:A"]);
+        if (!(sourceIds || []).some((row: any[]) => String(row[0] || "") === feedbackId)) return respond({ error: "Feedback tidak ditemukan." }, 404);
+      }
+      const existing = await database.prepare("SELECT reaction FROM preview_feedback_reactions WHERE feedbackId = ? AND salesId = ?").bind(feedbackId, identity.id).all<any>();
+      const current = existing.results?.[0]?.reaction;
+      const next = current === requested ? null : String(requested);
+      if (next) {
+        await database.prepare("INSERT INTO preview_feedback_reactions (feedbackId, salesId, reaction, updatedAt) VALUES (?, ?, ?, ?) ON CONFLICT(feedbackId, salesId) DO UPDATE SET reaction = excluded.reaction, updatedAt = excluded.updatedAt").bind(feedbackId, identity.id, next, new Date().toISOString()).run();
+      } else {
+        await database.prepare("DELETE FROM preview_feedback_reactions WHERE feedbackId = ? AND salesId = ?").bind(feedbackId, identity.id).run();
+      }
+      const countsResult = await database.prepare("SELECT reaction, COUNT(*) AS count FROM preview_feedback_reactions WHERE feedbackId = ? GROUP BY reaction").bind(feedbackId).all<any>();
+      const counts = { love: 0, thumbs_up: 0, fire: 0 };
+      for (const row of countsResult.results || []) if (Object.hasOwn(counts, row.reaction)) counts[row.reaction as keyof typeof counts] = Number(row.count) || 0;
+      return respond({ ok: true, reaction: next, reactions: counts });
+    }
     if (method === "POST") {
       const value = typeof body.text === "string" ? body.text.trim() : "";
       if (value.length < 5 || value.length > 1500) return respond({ error: "Feedback harus 5–1500 karakter." }, 400);
