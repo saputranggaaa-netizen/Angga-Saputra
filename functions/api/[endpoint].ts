@@ -282,6 +282,10 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (endpoint === "dashboard-session" && method === "DELETE" && !url.search) {
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store", "Set-Cookie": "digiplus_preview_staff_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
   }
+  if (endpoint === "access-log-v3" && method === "POST" && !isProduction) {
+    const eventBody = await request.clone().json().catch(() => null) as { event?: unknown } | null;
+    if (eventBody?.event === "login-failure") return adaptHandler(request, h13, runtimeEnv);
+  }
   const identity = await resolvePreviewRequestIdentity(request, runtimeEnv);
   const unauthenticatedFailureEvent = !identity && endpoint === "access-log-v3" && method === "POST" && !isProduction;
   if (!identity && !unauthenticatedFailureEvent) return rejected(401, "Sesi staff diperlukan.");
