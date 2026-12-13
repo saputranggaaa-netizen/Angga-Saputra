@@ -45,14 +45,17 @@ export default async function handler(req: any, res: any) {
         blackbook = rows.results || [];
         disciplineAvailable = true;
       } catch {}
+      const disciplineTotals: Record<string, number> = {};
+      for (const row of blackbook) disciplineTotals[String(row.salesId)] = (disciplineTotals[String(row.salesId)] || 0) + Math.min(10, Number(row.penaltyPoints) || 0);
       let settings: any = DEFAULTS;
       const raw = settingsRows.results?.[0]?.settingsJson;
       if (raw) { try { const parsed = JSON.parse(String(raw)); if (validSettings(parsed)) settings = parsed; } catch {} }
       return send(res, 200, {
         period, settings, settingsUpdatedAt: settingsRows.results?.[0]?.updatedAt || null,
         sales: sales.results || [], targets: targets.results || [], engagement: engagement.results || [],
-        nirwana: nirwana.results || [], blackbook,
-        sources: { sales: true, targets: (targets.results || []).length > 0, engagement: (engagement.results || []).length > 0, nirwana: (nirwana.results || []).length > 0, workDiscipline: disciplineAvailable, watchTryOnInvoiceLink: false, databaseClassification: true },
+        nirwana: nirwana.results || [],
+        sources: { sales: true, targets: true, engagement: true, nirwana: true, workDiscipline: disciplineAvailable, databaseClassification: true },
+        disciplineTotals,
         readOnlySources: ["preview_sales", "preview_targets", "preview_engagement", "preview_nirwana"],
       });
     }

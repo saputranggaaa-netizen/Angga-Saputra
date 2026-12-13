@@ -6,7 +6,7 @@ const DEFAULTS={weights:{salesAchievement:40,appleDevices:15,androidDevices:15,c
 const money=(n:number)=>new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(n||0);
 const pct=(n:number|null)=>n===null?"N/A":(n*100).toFixed(1)+"%";
 const unique=(rows:Row[])=>new Set(rows.map(x=>String(x.invoiceNo||"").trim()).filter(Boolean)).size;
-function category(item:Row){const value=[item.lob,item.subLob,item.brand,item.product].join(" ").toLowerCase();if(/apple|iphone|ipad|macbook|apple watch|airpods/.test(value))return "apple";if(/samsung|oppo|xiaomi|redmi|huawei|motorola|infinix|android/.test(value))return "android";return "other";}
+function category(item:Row){return classifyDeviceCategory(item)}
 export default function StaffScorecard360({salesId,salesName,role,isDark}:{salesId:string;salesName:string;role:string;isDark:boolean}){
  const [period,setPeriod]=useState(new Date().toISOString().slice(0,7)),[data,setData]=useState<any>(null),[black,setBlack]=useState<Row[]>([]),[audit,setAudit]=useState<Row[]>([]),[err,setErr]=useState(""),[blackErr,setBlackErr]=useState(""),[selected,setSelected]=useState(""),[busy,setBusy]=useState(false),[settings,setSettings]=useState<any>(DEFAULTS),[edits,setEdits]=useState<Record<string,Row>>({}),[form,setForm]=useState({salesId:"",salesName:"",category:"Minor",incidentDate:new Date().toISOString().slice(0,10),description:"",evidence:"",clarification:"",coaching:""});
  const admin=role==="Admin", dark=isDark;
