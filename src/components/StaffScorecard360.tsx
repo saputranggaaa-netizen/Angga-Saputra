@@ -1,5 +1,6 @@
 "use client";
 import React,{useCallback,useEffect,useMemo,useState} from "react";
+import { classifyDeviceCategory, countValidAppleWatchTryOns, finalScore, scoreAchievement, scoreAttachment, scoreUnits, scoreWorkDiscipline } from "../lib/scorecardMath";
 
 type Row=Record<string,any>;
 const DEFAULTS={weights:{salesAchievement:40,appleDevices:15,androidDevices:15,cx:5,googleReview:5,mapclub:5,appleWatchTryOn:5,workDiscipline:10},targets:{appleUnits:30,androidUnits:30,cxRate:.2,googleReviewRate:.1,mapclubRate:.2,appleWatchTryOnRate:.1}};
