@@ -19,6 +19,7 @@ const formatWib = (value: string) => {
 };
 
 export default function AccessLogV3() {
+  const [ranking,setRanking]=useState<Array<{salesId:string;salesName:string;logins:number;activeMinutes:number;lastLogin:string|null;lastActivity:string}>>([]);
   const [rows, setRows] = useState<EventRow[]>([]);
   const [stats, setStats] = useState<AccessStats | null>(null);
   const [state, setState] = useState<LoadState>("idle");
@@ -51,7 +52,7 @@ export default function AccessLogV3() {
         throw error;
       }
       if (!Array.isArray(data.rows)) throw new Error("Format data Access Log V3 tidak valid.");
-      setRows(data.rows); setStats(data.stats && typeof data.stats === "object" ? data.stats as AccessStats : null); setReadAt(typeof data.readAt === "string" ? data.readAt : new Date().toISOString());
+      setRanking(data.ranking || []); setRows(data.rows); setStats(data.stats && typeof data.stats === "object" ? data.stats as AccessStats : null); setReadAt(typeof data.readAt === "string" ? data.readAt : new Date().toISOString());
       setState("ready");
     } catch (cause) {
       const err = cause as Error & { maintenance?: boolean };
@@ -96,13 +97,23 @@ export default function AccessLogV3() {
         {[
           ["Login berhasil", summary.success, "text-emerald-600 dark:text-emerald-400"],
           ["Login gagal", summary.failed, "text-rose-600 dark:text-rose-400"],
-          ["Akun aktif · 15 menit", summary.active, "text-sky-600 dark:text-sky-400"],
+          ["Semua akun aktif · 15 menit", summary.active, "text-sky-600 dark:text-sky-400"],
           ["Halaman dibuka", summary.pages, "text-violet-600 dark:text-violet-400"],
         ].map(([label, value, color]) => <article key={String(label)} className={card}>
           <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p><p className={"mt-1 text-2xl font-black " + color}>{value}</p>
         </article>)}
       </div>
 
+      {ranking.length>0 && <article className={card}>
+        <h3 className="font-bold">Peringkat aktivitas</h3>
+        <p className="text-xs opacity-70">Sesuai filter. Estimasi durasi dari menit unik dengan heartbeat saat halaman terlihat. Semua waktu dalam WIB.</p>
+        {ranking.map((r,i)=><div key={r.salesId} className="grid gap-1 py-3 border-b border-slate-500/20 text-sm md:grid-cols-4">
+          <strong>{i+1}. {r.salesName || r.salesId}</strong>
+          <span>{r.activeMinutes} menit · {r.logins} login</span>
+          <span>Login terakhir {r.lastLogin ? formatWib(r.lastLogin) : "N/A"}</span>
+          <span>Aktivitas terakhir {formatWib(r.lastActivity)}</span>
+        </div>)}
+      </article>}
       <div className={card + " grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5"}>
         <label className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Dari tanggal<input type="date" value={from} onChange={e => setFrom(e.target.value)} className={"mt-1 w-full " + input} /></label>
         <label className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Sampai tanggal<input type="date" value={to} onChange={e => setTo(e.target.value)} className={"mt-1 w-full " + input} /></label>

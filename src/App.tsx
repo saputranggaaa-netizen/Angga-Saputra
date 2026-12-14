@@ -1,5 +1,6 @@
 "use client";
 
+import { FeaturePanel } from "./components/FeaturePanel";
 import React, { useState, useEffect, useMemo } from "react";
 import { LayoutDashboard, ChartNoAxesColumnIncreasing, ShieldCheck, ChartLine, Wallet, Handshake, Footprints, Watch, Tags, ClipboardList, Users, Target, Layers, CalendarDays, MessageSquare, CreditCard, Search, ListChecks, History, ChevronDown, Share2, RefreshCw, Presentation, LogOut, Sun, Moon, Menu, Clock3, Package, TrendingUp, Receipt , ScanBarcode, TicketPercent, MessageCircle } from "lucide-react";
 
@@ -253,10 +254,12 @@ function StoreTraffic({transactions,isAdmin,salesId,salesName,isDark}:{transacti
 }
 export const UploadRawSalesModal = RawSalesUpload;
 
+const SpecCardStudio = React.lazy(() => import("./components/SpecCardStudio"));
 type MenuTab = 
   | "store-overview"
   | "weekly-sales"
   | "staff-performance"
+  | "spec-studio"
   | "staff-scorecard"
   | "smart-issues"
   | "daily-target"
@@ -992,7 +995,9 @@ export default function DigiplusOperationalEngine() {
     if (loginPending.current) return;
     const cleanId = salesIdInput.trim();
     if (!cleanId) { sendAccessV3Event("login-failure", { salesId: "" }); setLoginErr("Harap masukkan Sales ID Anda!"); return; }
-    if (cleanId !== ADMIN_ID && passwordInput !== "Welcome@123") { sendAccessV3Event("login-failure", { salesId: cleanId }); setLoginErr("Kata sandi tidak sesuai."); return; }
+    if (cleanId !== ADMIN_ID && !isCloudflarePagesHost(window.location.hostname)) {
+      setLoginErr("Gunakan situs resmi Digiplus untuk login Staff."); return;
+    }
     loginPending.current = true;
     setLoginErr("");
     try {
@@ -1017,7 +1022,7 @@ export default function DigiplusOperationalEngine() {
       localStorage.setItem("digi_ops_user", cleanId);
       localStorage.setItem("digi_ops_name", detectedName);
       const identity = await loadDashboardIdentity();
-      if (identity.id !== cleanId) throw new Error("Sales ID tidak dikenali pada data Preview.");
+      if (identity.id !== cleanId) throw new Error("Sesi tidak sesuai dengan Sales ID.");
       applyIdentity(identity);
       sendAccessV3Event("login-success", { salesId: identity.id });
       setShowWelcome(true);
@@ -2642,6 +2647,7 @@ Indosat IM3 : ${isatText}`;
     { id: "mom-comparison", label: "MTM / LFL Comparison", icon: ChartLine, group: "Dashboard" },
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
+    { id: "spec-studio", label: "Smart Spec Card", icon: Layers, group: "Dashboard" },
     { id: "staff-scorecard", label: "Staff Scorecard 360°", icon: Target, group: "Dashboard" },
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
     { id: "stock-on-hand", label: "Stock on Hand", icon: Package, group: "Operations" },
@@ -3196,7 +3202,7 @@ Indosat IM3 : ${isatText}`;
           ) : (
             <>
               {/* TAB 1: OVERVIEW STORE */}
-              {activeTab === "access-log" && currentSalesRole === "Admin" && <AccessLogV3 />}
+              {activeTab === "access-log" && currentSalesRole === "Admin" && <FeaturePanel flag="ACCESS_LOG_V3"><AccessLogV3 /></FeaturePanel>}
               {activeTab === "nirwana" && <NirwanaTracking staff={staffList} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesRole==="Admin"} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesRole==="Admin"} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
@@ -4873,9 +4879,10 @@ return <div className="space-y-5">
               )}
 
               {/* TAB 6: FEEDBACK TIM */}
-              {activeTab === "staff-scorecard" && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark}/>}
-              {activeTab === "smart-issues" && <SmartIssueInbox role={currentSalesRole} isDark={isDark}/>}
-              {activeTab === "feedback" && <TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesRole==="Admin"}/>}
+              {activeTab === "spec-studio" && <FeaturePanel flag="SMART_SPEC_CARD"><React.Suspense fallback={<p>Memuat PDF…</p>}><SpecCardStudio role={currentSalesRole} isDark={isDark}/></React.Suspense></FeaturePanel>}
+              {activeTab === "staff-scorecard" && <FeaturePanel flag="STAFF_SCORECARD"><StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark}/></FeaturePanel>}
+              {activeTab === "smart-issues" && <FeaturePanel flag="SMART_ISSUE_MONITOR"><SmartIssueInbox role={currentSalesRole} isDark={isDark}/></FeaturePanel>}
+              {activeTab === "feedback" && <FeaturePanel flag="TEAM_FEEDBACK_V2"><TeamFeedbackTimeline salesId={currentSalesId} salesName={currentSalesName} isAdmin={currentSalesRole==="Admin"}/></FeaturePanel>}
 
               {/* TAB 7: BNPL TRANSACTIONS */}
               {activeTab === "bnpl" && (()=>{ const brand=(n:string)=>{const k=n.toLowerCase().replace(/[^a-z0-9]/g,"");const catalog=[{aliases:["indodana"],name:"Indodana",color:"#33a852",domain:"indodana.id"},{aliases:["shopeepaylater","spaylater","shopeepay"],name:"SPayLater",color:"#ee6535",domain:"shopee.co.id"},{aliases:["laku6"],name:"Laku6",color:"#60a5fa",domain:"laku6.com"},{aliases:["akulaku"],name:"Akulaku",color:"#ef5364",domain:"akulaku.com"},{aliases:["kredivo"],name:"Kredivo",color:"#f58220",domain:"kredivo.id"},{aliases:["homecredit","hci"],name:"Home Credit",color:"#e31837",domain:"homecredit.co.id"},{aliases:["atome"],name:"Atome",color:"#a3c62c",domain:"atome.id"},{aliases:["gopaylater","gopaypaylater"],name:"GoPay Later",color:"#00aed6",domain:"gopay.co.id"}];const v=catalog.find(b=>b.aliases.some(a=>k===a||k.startsWith(a)));return v?{...v,url:"https://www.google.com/s2/favicons?domain="+v.domain+"&sz=64"}:{name:n,color:"#64748b",url:""};}; const logo=(n:string)=>{const v=brand(n);return <span className="inline-flex items-center min-w-0 h-9" style={{color:v.color}}>{v.url?<><img src={v.url} alt={v.name} className="h-7 w-7 object-contain mr-2" onError={e=>{e.currentTarget.style.display="none";e.currentTarget.nextElementSibling?.classList.remove("hidden")}}/><span className="font-black text-base">{v.name}</span></>:<span className="font-black text-lg tracking-tight">{v.name}</span>}</span>}; let offset=0; const total=bnplSummary.totalAmount; const stops=bnplSummary.tenders.map(t=>{const start=offset;offset+=total>0?t.amount/total*100:0;return brand(t.tender).color+" "+start+"% "+offset+"%"}); return (
@@ -4899,7 +4906,7 @@ return <div className="space-y-5">
                       </div>
                     </div>
 
-                    <BnplManualInput onSaved={handleRefresh} />
+                    <FeaturePanel flag="BNPL_MANUAL_INPUT"><BnplManualInput onSaved={handleRefresh} /></FeaturePanel>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                       {bnplSummary.tenders.map((td, idx) => (

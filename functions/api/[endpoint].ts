@@ -1,3 +1,4 @@
+import { parseMaster } from "../../src/lib/masterDirectory";
 import { timingSafeEqual } from "node:crypto";
 import { previewNirwana } from "../../preview-storage/nirwana";
 import { previewEngagement } from "../../preview-storage/engagement";
@@ -95,34 +96,9 @@ function previewStaffName(value: unknown): string {
 }
 
 const QF01_PREVIEW_DIRECTORY_SOURCE = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
-let activeDirectoryCache: { freshUntil: number; staleUntil: number; value: Record<string, unknown> } | null = null;
-
 async function readActivePreviewDirectory(env: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const now = Date.now();
-  if (activeDirectoryCache && activeDirectoryCache.freshUntil > now) return activeDirectoryCache.value;
-  try {
-    const [rows] = await readGoogleSheetsBatch(
-      env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Master'!V23:X32"], "FORMATTED_VALUE",
-    );
-    const picIds = new Set(String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean));
-    const directory: Record<string, unknown> = {};
-    for (const row of rows) {
-      const id = String(row?.[0] ?? "").trim().replace(/\.0$/, "");
-      const name = String(row?.[1] ?? "").trim();
-      const position = String(row?.[2] ?? "").trim();
-      if (!/^[0-9]{4,20}$/.test(id) || !name || id === previewAdminId({}, env)) continue;
-      const isPic = picIds.has(id) || /\b(PIC|SPV|STORE LEADER|ASSISTANT STORE LEADER|MANAGER)\b/i.test(position);
-      directory[id] = { name: name.slice(0, 120), role: isPic ? "PIC" : "Staff" };
-    }
-    if (!Object.keys(directory).length) throw new Error("SHEETS_DIRECTORY_EMPTY");
-    activeDirectoryCache = { freshUntil: now + 30_000, staleUntil: now + 60_000, value: directory };
-    return directory;
-  } catch (error) {
-    if (activeDirectoryCache && activeDirectoryCache.staleUntil > now) return activeDirectoryCache.value;
-    const configured = readPreviewDirectory(env);
-    if (Object.keys(configured).length) return configured;
-    throw error;
-  }
+  const [rows] = await readGoogleSheetsBatch(env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'Master'!V23:X"], "FORMATTED_VALUE");
+  return parseMaster(rows, previewAdminId({}, env), String(env.FEEDBACK_PIC_IDS || "").split(/[ ,;]+/).filter(Boolean));
 }
 function previewStaffRole(id: string, entry: unknown, env: Record<string, unknown>): "Staff" | "PIC" | null {
   const role = entry && typeof entry === "object" && !Array.isArray(entry)
@@ -207,6 +183,11 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ kind: "preview-staff-v1", id, exp: Date.now() + 8 * 60 * 60 * 1000 })));
   return payload + "." + await hmacSignature(payload, secret);
 }
+function validFeedbackHeader(rows: unknown[][] | null | undefined): boolean {
+  const expected = ["ID", "Sales ID", "Sales Name", "Sentiment", "Feedback", "Created At", "Status", "Updated At"];
+  return expected.every((name, index) => String(rows?.[0]?.[index] ?? "").trim() === name);
+}
+
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
@@ -613,15 +594,31 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     }
   }
   if (endpoint === "feedback") {
+    const diagnostics = method === "GET" && url.searchParams.get("diagnostics") === "1";
+    if (diagnostics && identity?.role !== "Admin") return rejected(403, "Diagnostik khusus Admin.");
     const database = env.DIGIPLUS_PREVIEW_DB as Parameters<typeof previewTraffic>[1] | undefined;
     if (typeof database?.prepare !== "function") return rejected(503, "Database Preview belum terhubung.");
     const respond = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
     const publicIdentity = identity ? { salesId: identity.id, name: identity.name, role: identity.role, canDelete: identity.role === "Admin" || identity.role === "PIC" } : null;
     if (method === "GET") {
+      if (diagnostics) {
+        const headers = { "Cache-Control": "private, no-store" };
+        try {
+          const [rows] = await readGoogleSheetsBatch(env, QF01_PREVIEW_DIRECTORY_SOURCE, ["'FEEDBACK TIM'!A1:H"], "FORMATTED_VALUE");
+          const headerValid = validFeedbackHeader(rows);
+          return Response.json({
+            scope: "spreadsheets.readonly", read: true, write: "NOT TESTED", headerValid,
+            active: headerValid ? rows.slice(1).filter(row => row[0] && row[6] !== "Deleted").length : null,
+          }, { headers, status: headerValid ? 200 : 503 });
+        } catch (e) {
+          const code = e instanceof Error && /^SHEETS_[A-Z_]+(?:_[0-9]{3})?$/.test(e.message) ? e.message : "SHEETS_READ_FAILED";
+          return Response.json({ read: false, write: "NOT TESTED", code }, { headers, status: 503 });
+        }
+      }
       await database.prepare("CREATE TABLE IF NOT EXISTS preview_feedback_reactions (feedbackId TEXT NOT NULL, salesId TEXT NOT NULL, reaction TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(feedbackId, salesId))").run();
       const [sourceResult, localRows, reactionRows] = await Promise.all([
-        readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"])
-          .then(rows => ({ ok: true as const, rows }))
+        readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'FEEDBACK TIM'!A1:H"], "FORMATTED_VALUE")
+          .then(([rows]) => ({ ok: true as const, rows }))
           .catch(error => ({ ok: false as const, code: error instanceof Error && /^SHEETS_[A-Z_]+(?:_[0-9]{3})?$/.test(error.message) ? error.message : "SHEETS_READ_FAILED" })),
         database.prepare("SELECT id, salesId, salesName, text, createdAt, updatedAt FROM preview_feedback ORDER BY createdAt DESC").all<any>(),
         database.prepare("SELECT feedbackId, salesId, reaction FROM preview_feedback_reactions").all<any>(),
@@ -639,15 +636,14 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         return { ...row, reactions, myReaction };
       };
       const testFeedbacks = (localRows.results || []).map((row: any) => withReactions({ ...row, initials: String(row.salesName || "Test").split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), canEdit: row.salesId === identity?.id, canDelete: identity?.role === "Admin" || identity?.role === "PIC", source: "Preview test" }));
-      const expectedHeader = ["ID", "Sales ID", "Sales Name", "Sentiment", "Feedback", "Created At", "Status", "Updated At"];
-      const sourceHeaderMatches = (sourceRows || [])[0]?.slice(0, 8).map((value: unknown) => String(value || "").trim()).join("|") === expectedHeader.join("|");
+      const sourceHeaderMatches = validFeedbackHeader(sourceRows);
       const sourceAvailable = sourceResult.ok && sourceHeaderMatches;
       const sourceError = sourceAvailable ? null : ("code" in sourceResult ? sourceResult.code : "SHEETS_HEADER_MISMATCH");
       const originalFeedbacks = sourceAvailable ? (sourceRows || []).slice(1).filter((row: any[]) => row[0] && row[6] !== "Deleted").map((row: any[]) => {
         const name = String(row[2] || "Staff").trim() || "Staff";
         return withReactions({ id: String(row[0]), salesId: String(row[1] || ""), salesName: name, initials: name.split(/\s+/).slice(0,2).map((part:string)=>part[0]||"").join("").toUpperCase(), text: String(row[4] || ""), createdAt: String(row[5] || ""), updatedAt: String(row[7] || ""), canEdit: false, canDelete: false, source: "QF01" });
       }) : [];
-      return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true, sourceStatus: sourceAvailable ? "available" : "unavailable", sourceError, sourceFeedbackCount: originalFeedbacks.length });
+      return respond({ feedbacks: [...testFeedbacks, ...originalFeedbacks].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), identity: publicIdentity, readOnlySource: true, sourceStatus: sourceAvailable ? "available" : "unavailable", sourceError: identity?.role === "Admin" ? sourceError : undefined, sourceFeedbackCount: sourceAvailable ? originalFeedbacks.length : null });
     }
     if (!identity) return rejected(401, "Sesi staff diperlukan.");
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;

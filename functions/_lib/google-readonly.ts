@@ -78,6 +78,7 @@ async function accessToken(env: Env, scope = READ_SCOPE): Promise<string> {
   )).toString("base64url");
   const response = await fetch(OAUTH_TOKEN_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(9000),
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion: assertionBody + "." + signature,
@@ -122,7 +123,7 @@ export async function readGoogleSheetsBatch(
   query.set("dateTimeRenderOption", "FORMATTED_STRING");
   const response = await fetch(
     "https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values:batchGet?" + query,
-    { headers: { Authorization: "Bearer " + token } },
+    { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(12000) },
   );
   const result = await response.json().catch(() => null) as { valueRanges?: { values?: unknown[][] }[] } | null;
   if (!response.ok || !Array.isArray(result?.valueRanges)) {

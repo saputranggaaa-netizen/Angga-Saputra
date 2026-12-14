@@ -9,8 +9,8 @@ const send = (res: any, status: number, data: any) => res.status(status).json(da
 const nextMonth = (period: string) => { const d = new Date(period + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10); };
 function validSettings(s: any) {
   if (!s || typeof s !== "object" || !s.weights || !s.targets) return false;
-  const weights = Object.keys(DEFAULTS.weights).map(k => Number(s.weights[k]));
-  const targets = Object.keys(DEFAULTS.targets).map(k => Number(s.targets[k]));
+  const weights = Object.keys(DEFAULTS.weights).map(k => s.weights[k]);
+  const targets = Object.keys(DEFAULTS.targets).map(k => s.targets[k]);
   return weights.every(v => Number.isFinite(v) && v >= 0 && v <= 100) &&
     weights.reduce((a, b) => a + b, 0) === 100 &&
     targets.every(v => Number.isFinite(v) && v > 0 && v <= 10000) &&
@@ -31,17 +31,18 @@ export default async function handler(req: any, res: any) {
       const period = new URL(req.url, "https://qf01.invalid").searchParams.get("period") || "";
       if (!/^\d{4}-\d{2}$/.test(period)) return send(res, 400, { error: "Periode harus YYYY-MM." });
       const from = period + "-01", to = nextMonth(period);
+      const hasTryOn=(await db.prepare("PRAGMA table_info(preview_nirwana)").all()).results.some((f:any)=>f.name==="tryOn");
       const [sales, targets, engagement, nirwana, settingsRows] = await Promise.all([
         db.prepare("SELECT salesId,salesName,invoiceNo,brand,lob,subLob,product,qty,amount,txnDate FROM preview_sales WHERE txnDate>=? AND txnDate<? ORDER BY txnDate").bind(from, to).all(),
         db.prepare("SELECT salesId,targetAmount,targetQty FROM preview_targets WHERE period=?").bind(period).all(),
         db.prepare("SELECT salesId,salesName,category,qty,date FROM preview_engagement WHERE date>=? AND date<? AND status='Active'").bind(from, to).all(),
-        db.prepare("SELECT salesId,salesName,date,features,status FROM preview_nirwana WHERE date>=? AND date<?").bind(from, to).all(),
+        db.prepare("SELECT salesId,salesName,date,features,status"+(hasTryOn?",tryOn":"")+" FROM preview_nirwana WHERE date>=? AND date<?").bind(from, to).all(),
         db.prepare("SELECT settingsJson,updatedAt FROM " + TABLE + " ORDER BY updatedAt DESC LIMIT 1").all(),
       ]);
       let blackbook: any[] = [], disciplineAvailable = false;
-      try {
+      if (env.BLACKBOOK==="true") try {
         await db.prepare("SELECT id FROM preview_blackbook LIMIT 0").all();
-        const rows = await db.prepare("SELECT salesId,category,incidentDate,verified,penaltyPoints FROM preview_blackbook WHERE verified=1 AND incidentDate>=? AND incidentDate<?").bind(from, to).all();
+        const rows = await db.prepare("SELECT salesId,category,incidentDate,verified,penaltyPoints FROM preview_blackbook WHERE verified=1 AND resolutionStatus <> 'Cancelled' AND incidentDate>=? AND incidentDate<?").bind(from, to).all();
         blackbook = rows.results || [];
         disciplineAvailable = true;
       } catch {}
@@ -54,7 +55,7 @@ export default async function handler(req: any, res: any) {
         period, settings, settingsUpdatedAt: settingsRows.results?.[0]?.updatedAt || null,
         sales: sales.results || [], targets: targets.results || [], engagement: engagement.results || [],
         nirwana: nirwana.results || [],
-        sources: { sales: true, targets: true, engagement: true, nirwana: true, workDiscipline: disciplineAvailable, databaseClassification: true },
+        sources: { sales: true, targets: true, engagement: true, nirwana: true, tryOn: hasTryOn, workDiscipline: disciplineAvailable, databaseClassification: true },
         disciplineTotals,
         readOnlySources: ["preview_sales", "preview_targets", "preview_engagement", "preview_nirwana"],
       });

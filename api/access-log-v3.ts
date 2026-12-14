@@ -5,8 +5,8 @@ const clean = (value: unknown, max = 120) => String(value ?? "").trim().slice(0,
 function classifyDevice(userAgent: string) {
   const mobile = /iphone|ipad|ipod|android|mobile/i.test(userAgent);
   const browser = /Edg\//.test(userAgent) ? "Edge"
-    : /Firefox\//.test(userAgent) ? "Firefox"
-    : /Chrome\//.test(userAgent) ? "Chrome"
+    : /(Firefox|FxiOS)\//.test(userAgent) ? "Firefox"
+    : /(Chrome|CriOS)\//.test(userAgent) ? "Chrome"
     : /Safari\//.test(userAgent) ? "Safari"
     : "Other";
   return { deviceType: mobile ? "Mobile" : "Desktop", browser };
@@ -50,6 +50,12 @@ export default async function handler(req: any, res: any) {
       const account = query.get("account") || "";
       const device = query.get("device") || "";
       const activity = query.get("activity") || "";
+      const validDate = (day: string) => !day || (/^\d{4}-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day);
+      if (!validDate(from) || !validDate(to) || (from && to && from > to) ||
+          (account && !/^(?:\d{4,20}|UNKNOWN)$/.test(account)) ||
+          (device && !/^[a-f0-9-]{36}$/i.test(device)) || (activity && !validEvent.has(activity))) {
+        return res.status(400).json({error:"Periksa tanggal, akun, Device ID, dan aktivitas."});
+      }
       if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { where.push("createdAt >= ?"); values.push(new Date(from + "T00:00:00+07:00").toISOString()); }
       if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
         const next = new Date(to + "T00:00:00+07:00");
@@ -60,14 +66,22 @@ export default async function handler(req: any, res: any) {
       if (activity && validEvent.has(activity)) { where.push("event = ?"); values.push(activity); }
       const sql = "SELECT id, salesId, salesName, event, deviceId, deviceType, browser, page, createdAt FROM " + TABLE +
         (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY createdAt DESC LIMIT 1500";
-      const [result, grouped, active] = await Promise.all([
+      const rankingSql = `SELECT salesId, MAX(salesName) AS salesName,
+        SUM(event='login-success') AS logins,
+        MAX(CASE WHEN event='login-success' THEN createdAt END) AS lastLogin,
+        MAX(createdAt) AS lastActivity,
+        COUNT(DISTINCT CASE WHEN event='heartbeat' THEN substr(createdAt,1,16) END) AS activeMinutes
+        FROM ${TABLE} WHERE event!='login-failure'${where.length ? " AND "+where.join(" AND ") : ""}
+        GROUP BY salesId ORDER BY activeMinutes DESC, logins DESC, lastActivity DESC`;
+      const [result, grouped, active, ranking] = await Promise.all([
         db.prepare(sql).bind(...values).all(),
         db.prepare("SELECT event, COUNT(*) AS count FROM " + TABLE + (where.length ? " WHERE " + where.join(" AND ") : "") + " GROUP BY event").bind(...values).all(),
-        db.prepare("SELECT COUNT(DISTINCT current.salesId) AS count FROM " + TABLE + " current WHERE current.event IN ('login-success', 'heartbeat', 'page-open') AND current.createdAt >= ? AND NOT EXISTS (SELECT 1 FROM " + TABLE + " ended WHERE ended.deviceId = current.deviceId AND ended.event = 'session-end' AND ended.createdAt >= current.createdAt)").bind(new Date(Date.now() - 15 * 60 * 1000).toISOString()).all(),
+        db.prepare("SELECT COUNT(DISTINCT current.salesId) AS count FROM " + TABLE + " current WHERE current.event IN ('login-success', 'heartbeat', 'page-open') AND current.createdAt >= ? AND NOT EXISTS (SELECT 1 FROM " + TABLE + " ended WHERE ended.deviceId = current.deviceId AND ended.salesId = current.salesId AND ended.event = 'session-end' AND ended.createdAt >= current.createdAt)").bind(new Date(Date.now() - 15 * 60 * 1000).toISOString()).all(),
+        db.prepare(rankingSql).bind(...values).all(),
       ]);
       const counts = Object.fromEntries((grouped.results || []).map((item: any) => [String(item.event), Number(item.count) || 0]));
       return res.status(200).json({
-        rows: result.results || [],
+        rows: result.results || [], ranking: ranking.results || [],
         stats: { loginSuccess: counts["login-success"] || 0, loginFailure: counts["login-failure"] || 0, pageOpens: counts["page-open"] || 0, activeAccounts: Number((active.results?.[0] as any)?.count) || 0 },
         truncated: (result.results || []).length >= 1500,
         readAt: new Date().toISOString(), timeZone: "Asia/Jakarta",
@@ -101,7 +115,7 @@ export default async function handler(req: any, res: any) {
     ).bind(id, salesId, isFailure ? null : clean(identity.name), event, deviceId, deviceType, browser, page, createdAt).run();
     return res.status(202).json({ ok: true });
   } catch (error) {
-    console.error("Access Log V3 unavailable", error);
+    console.error("Access Log V3 unavailable");
     return res.status(503).json({ error: "Access Log V3 sementara tidak tersedia.", unavailable: true });
   }
 }
