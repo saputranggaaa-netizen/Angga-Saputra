@@ -16,6 +16,7 @@ import BnplManualInput from "./components/BnplManualInput";
 import AccessLogV3 from "./components/AccessLogV3";
 import SmartIssueInbox from "./components/SmartIssueInbox";
 import { installSmartIssueErrorListeners, reportSmartIssue } from "./lib/smartIssueReporter";
+import { isCloudflarePagesHost } from "./lib/cloudflarePagesHost";
 import StaffScorecard360 from "./components/StaffScorecard360";
 
 function accessV3DeviceId(): string {
@@ -925,7 +926,7 @@ export default function DigiplusOperationalEngine() {
   useEffect(() => {
     setIsMounted(true);
     applyTheme(localStorage.getItem("digi_ops_theme") === "light" ? "light" : "dark");
-    if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) return;
+    if (isCloudflarePagesHost(window.location.hostname)) return;
     const nativeFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const inputUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -1004,7 +1005,7 @@ export default function DigiplusOperationalEngine() {
       } else {
         const response = await fetch("/api/admin-session", { method: "DELETE" });
         if (!response.ok) throw new Error("Sesi Admin sebelumnya belum bisa dibersihkan. Silakan coba masuk kembali.");
-        if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
+        if (isCloudflarePagesHost(window.location.hostname)) {
           const staffResponse = await fetch("/api/dashboard-session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ salesId: cleanId, password: passwordInput }) });
           const contentType = staffResponse.headers.get("content-type") || "";
           const sessionResult = contentType.includes("application/json") ? await staffResponse.json() : null;
@@ -1023,7 +1024,7 @@ export default function DigiplusOperationalEngine() {
       setPasswordInput("");
     } catch (error) {
       sendAccessV3Event("login-failure", { salesId: cleanId });
-      if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
+      if (isCloudflarePagesHost(window.location.hostname)) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
       localStorage.removeItem("digi_ops_user");
       localStorage.removeItem("digi_ops_name");
       setLoginErr(error instanceof Error ? error.message : "Autentikasi belum tersedia.");
@@ -1033,7 +1034,7 @@ export default function DigiplusOperationalEngine() {
   const handleLogout = () => {
     if (currentSalesId) sendAccessV3Event("session-end", { salesId: currentSalesId });
     void fetch("/api/admin-session", { method: "DELETE" }).catch(() => {});
-    if (window.location.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
+    if (isCloudflarePagesHost(window.location.hostname)) void fetch("/api/dashboard-session", { method: "DELETE" }).catch(() => {});
     void fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }).catch(() => {});
     localStorage.removeItem("digi_ops_user");
     localStorage.removeItem("digi_ops_name");
