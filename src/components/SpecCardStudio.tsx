@@ -17,7 +17,8 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
    pdf.GlobalWorkerOptions.workerSrc=workerUrl
    const result:Card[]=[]
    for(const file of files){
-    const task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000})
+    const options={data:await file.arrayBuffer(),isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000}
+    const task=pdf.getDocument(options)
     const timer=setTimeout(()=>{void task.destroy()},45000)
     try{
      const doc=await task.promise
