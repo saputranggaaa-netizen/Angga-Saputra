@@ -29,3 +29,40 @@ jobs:
         run: npm test
       - name: Build Vite app
         run: npm run build
+
+  repair-lockfile:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/qf01-operational-fixes-20261213'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Resolve known security advisories without force
+        run: |
+          npm pkg set 'dependencies.pdfjs-dist=6.2.108'
+          npm pkg set 'overrides.@vercel/cli-config.zod=4.6.6'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --package-lock-only --ignore-scripts
+      - name: Verify repaired dependency tree
+        run: |
+          npm ci --no-audit --no-fund
+          npm audit --audit-level=high
+          npm run lint
+          npm test
+          npm run build
+      - name: Commit validated manifest and lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json
+          git add -f package-lock.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Resolve QF01 dependency advisories and lock validated dependency tree"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin HEAD:refs/heads/codex/qf01-operational-fixes-20261213
