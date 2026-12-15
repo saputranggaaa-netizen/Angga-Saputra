@@ -20,15 +20,30 @@ jobs:
         with:
           node-version: '22'
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        id: install
+        run: |
+          if test -f package-lock.json; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
       - name: Dependency security audit
-        run: npm audit --audit-level=high
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm audit --audit-level=high --json > npm-audit.json
       - name: Type check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
       - name: Scorecard formula unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
       - name: Build Vite app
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
+      - name: Archive audit evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: baseline-npm-audit
+          path: |
+            npm-audit.json
+          retention-days: 7
+          if-no-files-found: warn
 
   repair-lockfile:
     if: github.event_name == 'push' && github.ref == 'refs/heads/codex/qf01-operational-fixes-20261213'
@@ -42,19 +57,42 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Verify npm registry versions and engines
+        run: |
+          npm view pdfjs-dist@6.2.108 version engines --json
+          npm view zod@4.6.6 version engines --json
+          npm view @vercel/cli-config@0.3.5 dependencies --json
       - name: Resolve known security advisories without force
         run: |
           npm pkg set 'dependencies.pdfjs-dist=6.2.108'
           npm pkg set 'overrides.@vercel/cli-config.zod=4.6.6'
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm audit fix --package-lock-only --ignore-scripts
-      - name: Verify repaired dependency tree
-        run: |
-          npm ci --no-audit --no-fund
-          npm audit --audit-level=high
-          npm run lint
-          npm test
-          npm run build
+      - name: Install repaired dependency tree
+        id: install
+        run: npm ci --no-audit --no-fund
+      - name: Audit repaired dependency tree
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm audit --audit-level=high --json > npm-audit.json
+      - name: Type check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - name: Archive audit evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: repaired-dependency-evidence
+          path: |
+            npm-audit.json
+            package.json
+            package-lock.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: Commit validated manifest and lockfile
         env:
           GH_TOKEN: ${{ github.token }}
