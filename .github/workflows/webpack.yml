@@ -21,6 +21,8 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
       - name: Type check
         run: npm run lint
       - name: Scorecard formula unit tests
