@@ -532,7 +532,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         return typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : undefined;
       };
       if (endpoint === "nirwana") {
-        const testResponse = await previewNirwana(request, database as Parameters<typeof previewNirwana>[1], identity, findStaff);
+        const testResponse = await previewNirwana(request, database as unknown as Parameters<typeof previewNirwana>[1], identity, findStaff);
         if (method !== "GET" || !testResponse.ok) return testResponse;
         const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'NIRWANA_TRACKING'!A1:N"]);
         const testBody = await testResponse.json() as { rows?: any[] };

@@ -16,7 +16,7 @@ async function sheets(method:string,range:string,body?:any,extra="",env?:any){
  const rawResponse=await r.text();let d:any;try{d=JSON.parse(rawResponse)}catch{throw Error("Google Sheets API mengembalikan HTML/non-JSON (HTTP "+r.status+", content-type "+(r.headers.get("content-type")||"unknown")+").")}if(!r.ok)throw Error("Google Sheets API "+r.status+": "+(d.error?.message||"request failed"));return d;
 }
 async function allRows(env?:any){
- const d=await sheets("GET",tab+"!A1:J",undefined,"",req.env);
+ const d=await sheets("GET",tab+"!A1:J",undefined,"",env);
  return (d.values||[]).slice(1).filter((v:any[])=>v[0]).map((v:any[])=>({id:v[0],date:v[1],salesId:v[2],salesName:v[3],category:v[4],qty:Number(v[5])||0,enteredBy:v[6],createdAt:v[7],status:v[8]||"Active",updatedAt:v[9]}));
 }
 export default async function handler(req:any,res:any){
@@ -41,7 +41,7 @@ export default async function handler(req:any,res:any){
   if(req.method==="DELETE"){
    if(!req.env?.ADMIN_ACCESS_LOG_PASSWORD||process.env.ADMIN_ACCESS_LOG_PASSWORD||!safe(req.headers["x-admin-access-password"],req.env?.ADMIN_ACCESS_LOG_PASSWORD||process.env.ADMIN_ACCESS_LOG_PASSWORD))return res.status(403).json({error:"Admin authorization required"});
    const id=clean(req.body?.id);if(!/^[a-f0-9-]{36}$/.test(id))return res.status(400).json({error:"Invalid ID"});
-   const d=await sheets("GET",tab+"!A1:J",undefined,"",env);const idx=(d.values||[]).findIndex((v:any[])=>v[0]===id);
+   const d=await sheets("GET",tab+"!A1:J",undefined,"",req.env);const idx=(d.values||[]).findIndex((v:any[])=>v[0]===id);
    if(idx<1)return res.status(404).json({error:"Aktivitas tidak ditemukan"});
    await sheets("PUT",tab+"!I"+(idx+1)+":J"+(idx+1),{values:[["Deleted",new Date().toISOString()]]},"?valueInputOption=RAW",req.env);
    return res.status(200).json({ok:true});
