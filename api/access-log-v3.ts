@@ -1,3 +1,4 @@
+import { resolveOperationsDb } from "../functions/_lib/operations-db";
 const TABLE = "preview_access_log_v3";
 const validEvent = new Set(["login-success", "login-failure", "page-open", "heartbeat", "session-end"]);
 const clean = (value: unknown, max = 120) => String(value ?? "").trim().slice(0, max);
@@ -21,7 +22,7 @@ export default async function handler(req: any, res: any) {
   if (env.ACCESS_LOG_V3 !== "true") {
     return res.status(503).json({ error: "Access Log V3 sedang Maintenance.", maintenance: true, feature: "ACCESS_LOG_V3" });
   }
-  const db = env.DIGIPLUS_PREVIEW_DB;
+  const db = resolveOperationsDb(env);
   if (!db || typeof db.prepare !== "function") {
     return res.status(503).json({ error: "Penyimpanan Access Log V3 belum tersedia.", maintenance: true });
   }

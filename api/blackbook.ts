@@ -1,3 +1,4 @@
+import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { randomUUID } from "node:crypto";
 import { canManageBlackbook } from "../src/lib/blackbookPolicy";
 
@@ -11,7 +12,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "private, no-store");
   const env = req.env || {};
   if (env.DIGIPLUS_PRODUCTION_ENABLED === "true" || env.BLACKBOOK !== "true") return send(res, 503, { error: "Blackbook sedang Maintenance.", maintenance: true, feature: "BLACKBOOK" });
-  const db = env.DIGIPLUS_PREVIEW_DB, identity = req.identity || null;
+  const db = resolveOperationsDb(env), identity = req.identity || null;
   if (!db || typeof db.prepare !== "function") return send(res, 503, { error: "Database Preview Blackbook belum tersedia.", maintenance: true });
   if (!canManageBlackbook(identity?.role)) return send(res, 403, { error: "Blackbook hanya dapat dilihat Store Leader/Admin." });
   try {

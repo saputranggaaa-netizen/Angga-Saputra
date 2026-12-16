@@ -1,3 +1,4 @@
+import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { googleSheetsWriteToken, previewQf01Token, readGoogleSheetsBatch } from "../functions/_lib/google-readonly";
 
 const PREVIEW_QF01_ID = "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk";
@@ -35,7 +36,7 @@ export default async function handler(req: any, res: any) {
   const production = env.DIGIPLUS_PRODUCTION_ENABLED === "true";
   const spreadsheetId = production ? PRODUCTION_QF01_ID : PREVIEW_QF01_ID;
   // The sheet allocates a shared first empty row, so serialize all app writes per workbook.
-  const db: any = production ? env.DIGIPLUS_OPERATIONS_DB : env.DIGIPLUS_PREVIEW_DB;
+  const db = resolveOperationsDb(env);
   let owner = "";
   let writePending = false;
   try {

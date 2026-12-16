@@ -1,3 +1,4 @@
+import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { randomUUID } from "node:crypto";
 
 const DEFAULTS = {
@@ -22,7 +23,7 @@ export default async function handler(req: any, res: any) {
   const env = req.env || {};
   if (env.DIGIPLUS_PRODUCTION_ENABLED === "true") return send(res, 503, { error: "Staff Scorecard belum diaktifkan di Production.", maintenance: true });
   if (env.STAFF_SCORECARD !== "true") return send(res, 503, { error: "Staff Scorecard sedang Maintenance.", maintenance: true, feature: "STAFF_SCORECARD" });
-  const db = env.DIGIPLUS_PREVIEW_DB;
+  const db = resolveOperationsDb(env);
   if (!db || typeof db.prepare !== "function") return send(res, 503, { error: "Database Preview Scorecard belum tersedia.", maintenance: true });
   try {
     await db.prepare("CREATE TABLE IF NOT EXISTS " + TABLE + " (id TEXT PRIMARY KEY, settingsJson TEXT NOT NULL, updatedAt TEXT NOT NULL, updatedBy TEXT NOT NULL)").run();

@@ -1,3 +1,4 @@
+import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { randomUUID } from "node:crypto";
 
 const MODULES = ["app","customer-engagement","feedback","nirwana","bnpl-manual-input"] as const;
@@ -17,7 +18,7 @@ export default async function handler(req:any,res:any){
  res.setHeader("Cache-Control","private, no-store");
  const env=req.env||{}, identity=req.identity||null;
  if(env.DIGIPLUS_PRODUCTION_ENABLED==="true"||env.SMART_ISSUE_MONITOR!=="true")return send(res,503,{error:"Smart Issue Monitor sedang Maintenance.",maintenance:true,feature:"SMART_ISSUE_MONITOR"});
- const db=env.DIGIPLUS_PREVIEW_DB;
+ const db = resolveOperationsDb(env);
  if(!db||typeof db.prepare!=="function")return send(res,503,{error:"D1 Preview untuk Issue Monitor belum tersedia.",maintenance:true});
  try{
   if(!identity)return send(res,401,{error:"Sesi staff diperlukan."});

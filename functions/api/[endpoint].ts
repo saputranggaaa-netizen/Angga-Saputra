@@ -198,8 +198,8 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
   if (!isProduction && !url.hostname.endsWith(".digiplusgrandindonesia.pages.dev")) {
     return rejected(503, "API hostname tidak diizinkan.");
   }
-  const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
-  const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
+  const isolatedPreviewEnv: Record<string, unknown> = { ...env, DIGIPLUS_PRODUCTION_ENABLED: "false", DIGIPLUS_OPERATIONS_DB: undefined, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
+  const runtimeEnv: Record<string, unknown> = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true", DIGIPLUS_PREVIEW_DB: undefined } : isolatedPreviewEnv;
   if (!isProduction) {
     for (const flag of ["BNPL_MANUAL_INPUT", "TEAM_FEEDBACK_V2", "ACCESS_LOG_V3", "STAFF_SCORECARD", "BLACKBOOK", "SMART_ISSUE_MONITOR", "SMART_SPEC_CARD"]) {
       if (runtimeEnv[flag] !== "true" && runtimeEnv[flag] !== "false") runtimeEnv[flag] = "true";
