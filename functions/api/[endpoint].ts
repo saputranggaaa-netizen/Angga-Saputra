@@ -145,7 +145,7 @@ async function verifyStaffSession(request: Request, env: Record<string, unknown>
   const sig = base64UrlDecode(signature);
   if (!sig) return null;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-  if (!await crypto.subtle.verify("HMAC", key, sig, new TextEncoder().encode(payload))) return null;
+  if (!await crypto.subtle.verify("HMAC", key, Uint8Array.from(sig).buffer as ArrayBuffer, new TextEncoder().encode(payload))) return null;
   try {
     const bytes = base64UrlDecode(payload);
     if (!bytes) return null;
@@ -177,7 +177,7 @@ async function verifyPreviewStaffPassword(password: string, verifier: string): P
   const salt = base64UrlDecode(saltText), expected = base64UrlDecode(hashText);
   if (!salt || salt.length !== 16 || !expected || expected.length !== 32) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: rounds, hash: "SHA-256" }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: Uint8Array.from(salt).buffer as ArrayBuffer, iterations: rounds, hash: "SHA-256" }, key, 256);
   const actual = new Uint8Array(bits);
   let mismatch = actual.length ^ expected.length;
   for (let i = 0; i < Math.min(actual.length, expected.length); i++) mismatch |= actual[i] ^ expected[i];
@@ -432,7 +432,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
       await database.prepare("DELETE FROM preview_inventory_settings WHERE kind = ? AND article = ?").bind(body.kind, body.article).run();
     } else {
       const value = body.kind === "incoming" ? Number(body.value) : String(body.value || "");
-      if ((body.kind === "incoming" && (!Number.isSafeInteger(value) || Number(value) < 0)) || (body.kind === "mapping" && (!value || value.length > 120))) return rejected(400, "Nilai inventory tidak valid.");
+      if ((body.kind === "incoming" && (!Number.isSafeInteger(value) || Number(value) < 0)) || (body.kind === "mapping" && (!value || String(value).length > 120))) return rejected(400, "Nilai inventory tidak valid.");
       await database.prepare("INSERT INTO preview_inventory_settings (kind, article, value, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, article) DO UPDATE SET value=excluded.value, updatedAt=excluded.updatedAt, updatedBy=excluded.updatedBy").bind(body.kind, body.article, String(value), new Date().toISOString(), identity.id).run();
     }
     return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
@@ -532,7 +532,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
         return typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : undefined;
       };
       if (endpoint === "nirwana") {
-        const testResponse = await previewNirwana(request, database, identity, findStaff);
+        const testResponse = await previewNirwana(request, database as Parameters<typeof previewNirwana>[1], identity, findStaff);
         if (method !== "GET" || !testResponse.ok) return testResponse;
         const [sourceRows] = await readGoogleSheetsBatch(env, "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM", ["'NIRWANA_TRACKING'!A1:N"]);
         const testBody = await testResponse.json() as { rows?: any[] };
