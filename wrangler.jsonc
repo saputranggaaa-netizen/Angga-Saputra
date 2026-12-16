@@ -6,6 +6,15 @@
     "nodejs_compat"
   ],
   "env": {
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DIGIPLUS_OPERATIONS_DB",
+          "database_name": "digiplus-gi-operations",
+          "database_id": "ae934961-4334-42c3-8cc8-fef1def4ed3d"
+        }
+      ]
+    },
     "preview": {
       "d1_databases": [
         {
