@@ -348,8 +348,8 @@ async function handleRawRequest(req:any,res:any){
   if(body.action==="backup")return res.status(200).json({rows:old.rows,date:old.date,revision:old.revision});
   const f=await parseFile(body.filename,body.data);
   if(f.rows.length>old.n)throw Error("Baris laporan melebihi kapasitas sheet.");
-  if(old.date&&f.date<old.date)throw Error("Tanggal awal laporan lebih lama dari RAW aktif; replace ditolak.");
-  if(old.endDate&&f.endDate<old.endDate)throw Error("Tanggal akhir laporan lebih lama dari RAW aktif; replace ditolak.");
+  // Earlier start is safe when the incoming cumulative report covers every active date.
+  if(old.endDate&&f.endDate<old.endDate)throw Error("RAW baru berakhir "+f.endDate+", RAW aktif berakhir "+old.endDate+". Gunakan laporan kumulatif sampai minimal "+old.endDate+" agar transaksi terbaru tidak terhapus.");
   const missing=old.dates.filter(d=>!f.dates.includes(d));if(missing.length)throw Error("Laporan baru tidak mencakup tanggal RAW aktif: "+missing.slice(0,5).join(", ")+". Gunakan laporan kumulatif agar histori tidak terhapus.");
   const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   if(f.endDate>today)throw Error("Tanggal laporan melebihi hari ini.");
