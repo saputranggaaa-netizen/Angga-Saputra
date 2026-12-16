@@ -1,12 +1,21 @@
 import React,{useState} from 'react'
 // @ts-ignore Vite asset URL for local PDF.js worker
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+type CatalogProduct={article:string;name:string;brand:string;price:number|null;stock:number|null}
 type Card={text:string;image:string;brand:string;w:number;label:string}
 
 export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean}){
  const [cards,set]=useState<Card[]>([]),[chosen,select]=useState<number[]>([])
  const [brand,filter]=useState(''),[q,search]=useState(''),[status,msg]=useState('')
  const [busy,wait]=useState(false),[margin,change]=useState(5)
+ const [catalog,setCatalog]=useState<CatalogProduct[]>([]),[catalogStatus,setCatalogStatus]=useState('Harga belum dimuat')
+ const [matches,setMatches]=useState<Record<number,string>>({})
+ async function refreshCatalog(){
+  setCatalog([]);setMatches({});setCatalogStatus('Memuat katalog…')
+  try{const r=await fetch('/api/price-catalog-sheet',{cache:'no-store',credentials:'same-origin'});const d=await r.json();if(!r.ok||!Array.isArray(d.products))throw Error();const items=d.products.filter((p:any)=>typeof p.article==='string'&&p.article.trim()&&typeof p.name==='string'&&typeof p.brand==='string');setCatalog(items);setCatalogStatus(items.length+' produk · pilih SAP yang sesuai untuk verifikasi harga')}catch{setCatalogStatus('Katalog tidak tersedia · Need Review')}
+ }
+ const candidates=(card:Card)=>catalog.filter(p=>{const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();return normalize(p.brand)===normalize(card.brand)|| (card.brand==='Redmi'&&/xiaomi/i.test(p.brand))}).filter(p=>typeof p.price==='number'&&Number.isFinite(p.price)&&p.price>0)
+ const verified=(i:number)=>{const rows=candidates(cards[i]).filter(p=>p.article===matches[i]);return rows.length===1?rows[0]:null}
  if(role!=='Admin')return <p>Galeri menunggu publikasi template terverifikasi.</p>
  async function load(files:File[]){
   if(!files.length||busy)return
@@ -37,7 +46,7 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
      }
     }finally{clearTimeout(timer);await task.destroy()}
    }
-   set(result);select([]);filter('');search('');msg(result.length+' kartu lokal · Need Review')
+   set(result);select([]);setMatches({});filter('');search('');msg(result.length+' kartu lokal · Need Review')
   }catch{msg('PDF gagal diproses. Pilih maksimal 4 PDF ukuran 10×10 atau 15×12 cm, total 64 halaman.')}
   finally{wait(false)}
  }
@@ -52,6 +61,8 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
   <h2 className="font-bold">Template Manager · Preview lokal</h2>
   <input type="file" multiple accept="application/pdf" disabled={busy} onChange={e=>{void load(Array.from(e.target.files||[]));e.target.value=''}}/>
   <p role="status">{status}</p>
+  <button type="button" className="rounded-lg border px-3 py-2" onClick={()=>void refreshCatalog()}>Sinkronkan Price List & SOH</button>
+  <p role="status">{catalogStatus}</p>
   <div className="flex flex-wrap gap-4">
    <input className="bg-transparent border" placeholder="Cari model atau varian" value={q} onChange={e=>search(e.target.value)}/>
    <select aria-label="Brand" className="bg-white text-black" value={brand} onChange={e=>filter(e.target.value)}>
@@ -78,11 +89,11 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
    </figure>)}
   </div>
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-   {ids.map(i=><button type="button" key={i} className="rounded-xl border p-3 text-left" aria-pressed={chosen.includes(i)}
+   {ids.map(i=><div key={i} className="space-y-2"><button type="button" className="rounded-xl border p-3 text-left" aria-pressed={chosen.includes(i)}
     onClick={()=>select(chosen.includes(i)?chosen.filter(j=>j!==i):[...chosen,i])}>
     <span className="rounded-full bg-blue-700 text-white px-3 py-1">{chosen.indexOf(i)+1||'A4'}</span> {cards[i].brand}
     <img alt={cards[i].label} src={cards[i].image}/>{cards[i].label}<p>{cards[i].text.slice(0,95)}</p>
-   </button>)}
+   </button><label className="block text-sm">Verifikasi produk / SAP<select className="block w-full border rounded p-2 bg-white text-black" value={matches[i]||''} onChange={e=>setMatches(old=>({...old,[i]:e.target.value}))}><option value="">Need Review</option>{candidates(cards[i]).map((p,j)=><option key={p.article+'-'+j} value={p.article}>{p.name} · {p.article}</option>)}</select></label><p className="text-sm">{verified(i)?'Rp '+verified(i)!.price!.toLocaleString('id-ID')+' · SOH '+(verified(i)!.stock??'Belum diketahui'):'Need Review — harga belum diverifikasi'}</p></div>)}
   </div>
  </section>
 }
