@@ -145,7 +145,7 @@ async function rawSalesRequest(req:any,res:any){
 const SHEET=String(req?.env?.DIGIPLUS_PREVIEW_TEST_QF01_ID||(req?.env?.DIGIPLUS_PRODUCTION_ENABLED==="true"?"1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM":"")),TAB="RAW SalesPerson",SHEET_ID=483282286,MAX_ROWS=15000,MAX_FILE=2*1024*1024;
 type Cell=string|number|null;
 const str=(x:unknown)=>String(x??"").trim();
-const iso=(x:unknown)=>{const m=str(x).match(/^(\d{2})-(\d{2})-(\d{4})$/);if(!m)return "";const v=m[3]+"-"+m[2]+"-"+m[1];const d=new Date(v+"T00:00:00Z");return !Number.isNaN(+d)&&d.toISOString().slice(0,10)===v?v:""};
+const iso=(x:unknown)=>{const s=str(x);const y=s.match(/^(\d{4})-(\d{2})-(\d{2})$/),m=s.match(/^(\d{1,2})([-\/])(\d{1,2})\2(\d{4})$/);if(!y&&!m)return "";const v=y?y[1]+"-"+y[2]+"-"+y[3]:m![4]+"-"+m![3].padStart(2,"0")+"-"+m![1].padStart(2,"0");const d=new Date(v+"T00:00:00Z");return !Number.isNaN(+d)&&d.toISOString().slice(0,10)===v?v:""};
 const numeric=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x);
 const sha=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const b64=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString("base64url");
@@ -177,7 +177,7 @@ async function parseFile(filename:unknown,encoded:unknown){
  const input=XLSX.utils.sheet_to_json<unknown[]>(ws,{header:1,raw:true,defval:null,blankrows:true,range:{s:{r:0,c:0},e:{r:range.e.r,c:2}}});
  const rows:Cell[][]=input.map(row=>[0,1,2].map(i=>{const x=row[i];if(x===null||x===undefined||x==="")return null;if(typeof x==="string"){if(x.length>500)throw Error("Isi sel terlalu panjang.");return x}if(numeric(x))return x;throw Error("Jenis sel tidak didukung.")}));
  while(rows.length&&rows[rows.length-1].every(x=>x===null))rows.pop();
- const date=iso(rows[0]?.[0]);if(!date||rows[0][1]!==null||rows[0][2]!==null)throw Error("Baris A1 harus berisi tanggal laporan DD-MM-YYYY.");
+ const date=iso(rows[0]?.[0]);if(!date||rows[0][1]!==null||rows[0][2]!==null)throw Error("Baris A1 harus berisi tanggal laporan DD-MM-YYYY, DD/MM/YYYY atau YYYY-MM-DD.");
  let staff=0,products=0,transactions=0,grand:number|null=null,subtotal=0,hasStaff=false,hasProduct=false,groupTotal=0,groupTransactions=0,staffId="",activeDate=date,dayTransactions=0;
  const dates=new Set<string>([date]),staffIds=new Set<string>();
  const invoices=new Set<string>();
