@@ -14,6 +14,15 @@
           "database_id": "b0a03bba-e9f9-4a47-b208-c861c9ab7a79"
         }
       ]
+    },
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DIGIPLUS_OPERATIONS_DB",
+          "database_name": "digiplus-gi-operations",
+          "database_id": "ae934961-4334-42c3-8cc8-fef1def4ed3d"
+        }
+      ]
     }
   }
 }
