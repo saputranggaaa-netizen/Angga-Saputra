@@ -12,6 +12,13 @@ function amount(value: unknown): number {
   const clean = String(value ?? "").replace(/[^0-9,.-]/g, "").replace(/\.(?=\d{3}(?:\D|$))/g, "").replace(",", ".");
   const parsed = Number(clean); return Number.isFinite(parsed) ? parsed : 0;
 }
+function ratio(value: unknown): number | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? (value > 1 ? value / 100 : value) : null;
+  const text = String(value).trim();
+  const parsed = Number(text.replace(/%/g, "").replace(",", ".").replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(parsed) ? (text.includes("%") || parsed > 1 ? parsed / 100 : parsed) : null;
+}
 export function isoSheetDate(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     const date = new Date(Date.UTC(1899, 11, 30) + value * 86400000);
@@ -22,6 +29,37 @@ export function isoSheetDate(value: unknown): string | null {
   if (match) return match[1] + "-" + match[2].padStart(2, "0") + "-" + match[3].padStart(2, "0");
   match = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
   if (match) return match[3] + "-" + match[2].padStart(2, "0") + "-" + match[1].padStart(2, "0");
+  return null;
+}
+export function sheetMonthPeriod(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + value * 86400000);
+    return date.toISOString().slice(0, 7);
+  }
+  const text = String(value ?? "").trim().toLowerCase();
+  const yearMonth = text.match(/^(\d{4})[-/](\d{1,2})$/);
+  if (yearMonth && Number(yearMonth[2]) >= 1 && Number(yearMonth[2]) <= 12) return yearMonth[1] + "-" + yearMonth[2].padStart(2, "0");
+  const date = isoSheetDate(value);
+  if (date) return date.slice(0, 7);
+  const compact = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const months: Record<string, string> = {
+    januari: "01", january: "01", jan: "01",
+    februari: "02", february: "02", feb: "02",
+    maret: "03", march: "03", mar: "03",
+    april: "04", apr: "04",
+    mei: "05", may: "05",
+    juni: "06", june: "06", jun: "06",
+    juli: "07", july: "07", jul: "07",
+    agustus: "08", august: "08", agu: "08", aug: "08",
+    september: "09", sep: "09",
+    oktober: "10", october: "10", okt: "10", oct: "10",
+    november: "11", nov: "11",
+    desember: "12", december: "12", des: "12", dec: "12",
+  };
+  const monthYear = compact.match(/([a-z]+)\s+(\d{4})/);
+  if (monthYear && months[monthYear[1]]) return monthYear[2] + "-" + months[monthYear[1]];
+  const numeric = compact.match(/^(\d{1,2})[/-](\d{4})$/);
+  if (numeric && Number(numeric[1]) >= 1 && Number(numeric[1]) <= 12) return numeric[2] + "-" + numeric[1].padStart(2, "0");
   return null;
 }
 function isApple(brand: string) { return /^(apple|iphone|ipad|macbook|watch|airpods)$/.test(brand.toLowerCase()); }
@@ -49,13 +87,12 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
     productType: headerIndex(salesHeaders, ["Product Type"], 9), brand: headerIndex(salesHeaders, ["Brand Name", "Brand"], 10),
     group: headerIndex(salesHeaders, ["Group Category", "LOB"], 11),
   };
-  const nameById = new Map<string, string>(), idsByName = new Map<string, Set<string>>();
+  const nameById = new Map<string, string>();
   const staff = new Map<string, Row>();
   for (const row of salesRows.slice(1)) {
     const id = String(value(row, si.id) ?? "").trim(), name = String(value(row, si.name) ?? "").trim();
     if (!/^\d{4,20}$/.test(id) || !name) continue;
     nameById.set(id, name);
-    const key = norm(name), matches = idsByName.get(key) || new Set<string>(); matches.add(id); idsByName.set(key, matches);
     const date = dateInPeriod(value(row, si.date), period); if (!date) continue;
     const person = staff.get(id) || { salesId: id, salesName: name, amount: 0, appleUnits: 0, androidUnits: 0, invoices: new Set<string>() };
     person.amount += amount(value(row, si.amount));
@@ -65,19 +102,25 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
     if (lob === "Android Devices") person.androidUnits += qty;
     staff.set(id, person);
   }
-  const currentMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
   const targetRows = Array.isArray(rows.targets) ? rows.targets : [];
-  const targetHeaderIndex = targetRows.findIndex(row => row.some(cell => norm(cell) === "staffname" || norm(cell) === "staff"));
-  const targetHeaders = targetRows[targetHeaderIndex] || [];
-  const ti = { name: headerIndex(targetHeaders, ["Staff Name", "Staff"]), amount: headerIndex(targetHeaders, ["Monthly Target", "Target Monthly"]) };
-  const targetById = new Map<string, number>();
-  if (period === currentMonth && targetHeaderIndex >= 0 && ti.name >= 0 && ti.amount >= 0) {
+  // Range Pembagian target!B:G: Bulan, NIK, Nama Staff, (unused), Bobot target, Total Target MTD.
+  const targetHeaderIndex = targetRows.findIndex(row =>
+    norm(value(row, 0)) === "bulan" &&
+    norm(value(row, 1)) === "nik" &&
+    norm(value(row, 5)).includes("totaltargetmtd")
+  );
+  const targetById = new Map<string, number>(), targetWeightById = new Map<string, number | null>();
+  if (targetHeaderIndex >= 0) {
     for (const row of targetRows.slice(targetHeaderIndex + 1)) {
-      const name = String(value(row, ti.name) ?? "").trim(), ids = idsByName.get(norm(name));
-      // Never guess when a target-sheet name maps to multiple NIKs.
-      if (ids?.size !== 1) continue;
-      const id = [...ids][0]; targetById.set(id, amount(value(row, ti.amount)));
-      if (!staff.has(id)) staff.set(id, { salesId: id, salesName: nameById.get(id) || name, amount: 0, appleUnits: 0, androidUnits: 0, invoices: new Set<string>() });
+      const rowPeriod = sheetMonthPeriod(value(row, 0));
+      const id = String(value(row, 1) ?? "").trim();
+      if (rowPeriod !== period || !/^\d{4,20}$/.test(id)) continue;
+      const name = String(value(row, 2) ?? "").trim();
+      targetById.set(id, amount(value(row, 5)));
+      targetWeightById.set(id, ratio(value(row, 4)));
+      if (!staff.has(id)) {
+        staff.set(id, { salesId: id, salesName: nameById.get(id) || name, amount: 0, appleUnits: 0, androidUnits: 0, invoices: new Set<string>() });
+      }
     }
   }
   const activities = new Map<string, { cx: number; googleReview: number; newMember: number }>();
@@ -100,7 +143,7 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
   }));
   const result = [...staff.values()].map(person => {
     const activity = activities.get(person.salesId) || { cx: 0, googleReview: 0, newMember: 0 };
-    return { salesId: person.salesId, salesName: person.salesName, amount: person.amount, appleUnits: person.appleUnits, androidUnits: person.androidUnits, uniqueInvoices: person.invoices.size, targetAmount: period === currentMonth ? targetById.get(person.salesId) ?? null : null, activities: activity, attachmentCount: activity.cx + activity.googleReview + activity.newMember, attachmentRate: person.invoices.size ? (activity.cx + activity.googleReview + activity.newMember) / person.invoices.size : null };
+    return { salesId: person.salesId, salesName: person.salesName, amount: person.amount, appleUnits: person.appleUnits, androidUnits: person.androidUnits, uniqueInvoices: person.invoices.size, targetAmount: targetById.get(person.salesId) ?? null, targetWeight: targetWeightById.get(person.salesId) ?? null, activities: activity, attachmentCount: activity.cx + activity.googleReview + activity.newMember, attachmentRate: person.invoices.size ? (activity.cx + activity.googleReview + activity.newMember) / person.invoices.size : null };
   }).sort((a, b) => (b.attachmentRate ?? -1) - (a.attachmentRate ?? -1));
-  return { period, staff: result, nirwana, sources: { sales: true, targets: period === currentMonth && targetHeaderIndex >= 0, engagement: true, nirwana: true, appleWatchTryOn: ni.tryOn >= 0 }, targetPeriod: period === currentMonth ? "current month only" : null };
+  return { period, staff: result, nirwana, sources: { sales: true, targets: targetHeaderIndex >= 0, engagement: true, nirwana: true, appleWatchTryOn: ni.tryOn >= 0 }, targetPeriod: period };
 }

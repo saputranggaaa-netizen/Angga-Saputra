@@ -16,7 +16,7 @@ export default async function handler(req: any, res: any) {
   try {
     const ranges = [
       "'DATABASE'!A:X",
-      "'Daily Target Staff Time Gone'!A:Z",
+      "'Pembagian target'!B:G",
       "'CUSTOMER ENGAGEMENT'!A:J",
       "'NIRWANA_TRACKING'!A:K",
     ];
