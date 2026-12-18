@@ -53,7 +53,7 @@ export default async function handler(req: any, res: any) {
 
     const body = req.body || {};
     const validation = validateBnplManualInput(body.invoice, body.amount, body.tender);
-    if (!validation.ok) return json(res, 400, { error: validation.error });
+    if (validation.ok === false) return json(res, 400, { error: validation.error });
     const { invoice, amount, tender } = validation.value;
     await db.prepare("SELECT slot,owner,expires FROM bnpl_write_lock LIMIT 0").all();
     const nonce = crypto.randomUUID();
