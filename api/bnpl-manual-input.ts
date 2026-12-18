@@ -1,6 +1,6 @@
 import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { googleSheetsWriteToken, previewQf01Token, readGoogleSheetsBatch } from "../functions/_lib/google-readonly";
-import { validateBnplManualInput, hasDuplicateBnplTender, existingBnplTenderTotal, BNPL_PARTNERS } from "../src/lib/bnplManualInputPolicy";
+import { validateBnplManualInput, hasDuplicateBnplTender, existingBnplTenderTotal, BNPL_PARTNERS, isBnplDateFormulaForRow, buildBnplDateFormula, isAvailableBnplInputRow } from "../src/lib/bnplManualInputPolicy";
 
 const PREVIEW_QF01_ID = "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk";
 const PRODUCTION_QF01_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
@@ -18,7 +18,6 @@ const rupiahValue = (value: unknown) => {
   const parsed = Number(raw.replace(/[^0-9-]/g, ""));
   return Number.isSafeInteger(parsed) ? parsed : NaN;
 };
-const isBlank = (value: unknown) => value === undefined || value === null || clean(value) === "";
 const json = (res: any, status: number, body: unknown) => res.status(status).json(body);
 
 export default async function handler(req: any, res: any) {
@@ -86,16 +85,32 @@ export default async function handler(req: any, res: any) {
       return json(res, 422, { error: "Nominal invoice di DATABASE belum valid. Tidak ada data yang ditulis." });
     }
 
-    let targetRow = 0;
+    let targetRow = 0, targetDateFormula = "";
     if (hasDuplicateBnplTender(tableRows, invoice, tender))
       return json(res, 409, { error: "Invoice dan tender sudah tercatat pada tab BNPL." });
     const existingTotal = existingBnplTenderTotal(tableRows, invoice);
     if (existingTotal === null)
       return json(res, 503, { error: "Nominal BNPL existing tidak dapat diverifikasi. Tidak ada data yang ditulis.", unavailable: true });
-    for (let i = 0; i < (tableRows || []).length; i++) {
+    const rowCount = LAST_ROW - FIRST_ROW + 1;
+    for (let i = 0; i < rowCount; i++) {
       const row = tableRows[i] || [];
-      const rowIsEmpty = isBlank(row[1]) && isBlank(row[2]) && isBlank(row[3]);
-      if (!targetRow && rowIsEmpty && clean(row[0]).startsWith("=")) targetRow = FIRST_ROW + i;
+      const rowNumber = FIRST_ROW + i;
+      if (!isAvailableBnplInputRow(row.slice(1, 4), rowNumber)) continue;
+      const dateFormula = clean(row[0]);
+      if (dateFormula && !isBnplDateFormulaForRow(dateFormula, rowNumber)) continue;
+      targetRow = rowNumber;
+      if (!dateFormula) {
+        for (let templateIndex = Math.min(i, tableRows.length) - 1; templateIndex >= 0; templateIndex--) {
+          const templateRow = FIRST_ROW + templateIndex;
+          targetDateFormula = buildBnplDateFormula(tableRows[templateIndex]?.[0], templateRow, rowNumber) || "";
+          if (targetDateFormula) break;
+        }
+        if (!targetDateFormula) {
+          targetRow = 0;
+          return json(res, 503, { error: "Formula tanggal BNPL yang valid tidak ditemukan. Tidak ada data yang ditulis.", unavailable: true });
+        }
+      }
+      break;
     }
     if (existingTotal + amount > sourceTotal) {
       return json(res, 422, { error: "Total tender BNPL melebihi nominal invoice di DATABASE. Tidak ada data yang ditulis." });
@@ -112,10 +127,26 @@ export default async function handler(req: any, res: any) {
       "/values/" + encodeURIComponent(range) + "?valueInputOption=RAW";
     const [check] = await readGoogleSheetsBatch(env, spreadsheetId, ["'BNPL'!F" + targetRow + ":I" + targetRow], "FORMULA");
     const candidate = check?.[0] || [];
-    if (candidate[0] !== tableRows[targetRow-FIRST_ROW]?.[0] || ![1,2,3].every(i=>isBlank(candidate[i])))
+    const original = tableRows[targetRow - FIRST_ROW] || [];
+    if (clean(candidate[0]) !== clean(original[0]) || !isAvailableBnplInputRow(candidate.slice(1, 4), targetRow))
       return json(res,409,{error:"Baris BNPL berubah. Muat ulang terlebih dahulu."});
     const stillOwned = await db.prepare("SELECT slot FROM bnpl_write_lock WHERE slot=1 AND owner=? AND expires>unixepoch()+20").bind(owner).first();
     if (!stillOwned) return json(res,409,{error:"Waktu transaksi habis. Periksa kembali tab BNPL."});
+    if (targetDateFormula) {
+      const dateRange = "'BNPL'!F" + targetRow + ":F" + targetRow;
+      const dateUrl = "https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId +
+        "/values/" + encodeURIComponent(dateRange) + "?valueInputOption=USER_ENTERED";
+      const dateResponse = await fetch(dateUrl, {
+        method: "PUT",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ values: [[targetDateFormula]] }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!dateResponse.ok) return json(res,503,{error:"Formula tanggal BNPL tidak dapat dipulihkan. Tidak ada transaksi yang ditulis.",unavailable:true});
+      const [formulaCheck] = await readGoogleSheetsBatch(env, spreadsheetId, ["'BNPL'!F" + targetRow + ":F" + targetRow], "FORMULA");
+      if (!isBnplDateFormulaForRow(formulaCheck?.[0]?.[0], targetRow))
+        return json(res,503,{error:"Formula tanggal BNPL belum terverifikasi. Tidak ada transaksi yang ditulis.",unavailable:true});
+    }
     writePending = true;
     const writeResponse = await fetch(writeUrl, {
       method: "PUT",
