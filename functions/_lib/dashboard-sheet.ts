@@ -207,6 +207,46 @@ const headers = { "Cache-Control": "private, no-store" };
     }
     const result = await google.json() as { values?: unknown[][] };
     const rows = result.values ?? [];
+    if (name === "financing") {
+      // Manual entries live in BNPL!F:I; keep the read-only performance feed
+      // in sync without writing back to either source sheet.
+      const workbookResponse = await fetch(spreadsheetUrl + "?fields=sheets(properties(sheetId,title))", {
+        headers: googleHeaders,
+      });
+      if (!workbookResponse.ok) return error("Tidak dapat membaca struktur tab BNPL.", 502);
+      const workbook = await workbookResponse.json() as { sheets?: { properties?: { sheetId: number; title: string } }[] };
+      const manualTitle = workbook.sheets?.find(sheet => sheet.properties?.title === "BNPL")?.properties?.title;
+      if (!manualTitle) return error("Tab input BNPL tidak tersedia.", 502);
+      const manualRange = "'" + manualTitle.replace(/'/g, "''") + "'!F:I";
+      const manualParams = new URLSearchParams({
+        majorDimension: "ROWS",
+        valueRenderOption: "UNFORMATTED_VALUE",
+        dateTimeRenderOption: "FORMATTED_STRING",
+      });
+      const manualResponse = await fetch(`${spreadsheetUrl}/values/${encodeURIComponent(manualRange)}?${manualParams}`, {
+        headers: googleHeaders,
+      });
+      if (!manualResponse.ok) return error("Tidak dapat membaca input BNPL untuk Performance (" + manualResponse.status + ").", 502);
+      const manualResult = await manualResponse.json() as { values?: unknown[][] };
+      const invoiceKey = (value: unknown) => String(value ?? "").replace(/[^0-9A-Za-z]/g, "").toUpperCase();
+      const existingInvoices = new Set(rows.slice(1).map(row => invoiceKey(row?.[1])).filter(Boolean));
+      const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+      for (const sourceRow of (manualResult.values ?? []).slice(1)) {
+        const [dateValue, invoiceValue, amountValue, tenderValue] = sourceRow;
+        const invoice = String(invoiceValue ?? "").trim();
+        const key = invoiceKey(invoice);
+        const amount = typeof amountValue === "number" ? amountValue : Number(String(amountValue ?? "").replace(/[^0-9]/g, ""));
+        const tender = String(tenderValue ?? "").trim();
+        if (!key || !amount || !tender || existingInvoices.has(key)) continue;
+        const rawDate = String(dateValue ?? "").trim();
+        const parts = rawDate.replace(/\//g, "-").split("-").map(Number);
+        const year = parts[0] > 999 ? parts[0] : parts[2];
+        const month = parts[0] > 999 ? parts[1] : parts[1];
+        if (!year || month < 1 || month > 12) continue;
+        rows.push([rawDate, invoice, amount, tender, "", 1, monthNames[month - 1] + " " + year]);
+        existingInvoices.add(key);
+      }
+    }
     if (reader.role === "Admin" || name !== "sales") return Response.json({ rows }, { headers });
 
     // Vercel's original client reads the full store sales sheet for every
