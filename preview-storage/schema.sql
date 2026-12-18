@@ -39,3 +39,18 @@ CREATE TABLE IF NOT EXISTS preview_feedback (
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL DEFAULT ''
 ) STRICT;
+
+-- Shared price-ticket templates, mirrored in the existing Production D1 database.
+CREATE TABLE IF NOT EXISTS spec_card_templates (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 160),
+  pdf_base64 TEXT NOT NULL,
+  page_count INTEGER NOT NULL CHECK(page_count BETWEEN 1 AND 64),
+  size_bytes INTEGER NOT NULL CHECK(size_bytes BETWEEN 8 AND 2097152),
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_spec_card_templates_active_updated
+  ON spec_card_templates(active, updated_at DESC);

@@ -24,6 +24,7 @@ import h17 from "../../api/smart-issue-monitor";
 import h13 from "../../api/access-log-v3";
 import h15 from "../../api/blackbook";
 import h16 from "../../api/staff-scorecard";
+import h18 from "../../api/spec-card-templates";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -42,6 +43,7 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log-v3": h13,
   "blackbook": h15,
   "staff-scorecard": h16,
+  "spec-card-templates": h18,
 };
 function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
