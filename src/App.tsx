@@ -13,6 +13,13 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import AccessLogV3 from "./components/AccessLogV3";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
+function accessV3DeviceId(): string {
+  try { const key="digiplus_access_device_v3"; const saved=localStorage.getItem(key)||""; if (/^[a-f0-9-]{36}$/i.test(saved)) return saved; const value=crypto.randomUUID(); localStorage.setItem(key,value); return value; } catch { return ""; }
+}
+function sendAccessV3Event(event:string,data:Record<string,unknown>={}) {
+  try { const deviceId=accessV3DeviceId(); if(!deviceId)return; void fetch("/api/access-log-v3",{method:"POST",cache:"no-store",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,event,deviceId}),signal:AbortSignal.timeout(2500)}).catch(()=>{}); } catch { /* Logging is best-effort and must not block login or navigation. */ }
+}
+
 
 const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
 type DashboardIdentity = { id: string; name: string; role: "Admin" | "Staff" | "PIC" };
@@ -1033,6 +1040,9 @@ export default function DigiplusOperationalEngine() {
     return () => salesRequest.current?.abort();
   }, [selectedMonth, isLoggedIn, currentSalesId]);
 
+  useEffect(() => { if (!isLoggedIn || !currentSalesId) return; sendAccessV3Event("page-open", { salesId: currentSalesId, page: activeTab }); }, [isLoggedIn, currentSalesId, activeTab]);
+  useEffect(() => { if (!isLoggedIn || !currentSalesId) return; const interval=window.setInterval(()=>{ if(document.visibilityState==="visible") sendAccessV3Event("heartbeat", { salesId: currentSalesId }); },60000); return ()=>window.clearInterval(interval); }, [isLoggedIn,currentSalesId]);
+
   const applyTheme = (mode: ThemeMode) => {
     setTheme(mode);
     if (typeof window !== "undefined") {
@@ -1086,6 +1096,7 @@ export default function DigiplusOperationalEngine() {
       const identity = await loadDashboardIdentity();
       if (identity.id !== cleanId) throw new Error("Sales ID tidak dikenali pada data Preview.");
       applyIdentity(identity);
+      sendAccessV3Event("login-success", { salesId: identity.id });
       setShowWelcome(true);
       setPasswordInput("");
       if (identity.role === "Admin") void recordAccess(identity.id, identity.name);
