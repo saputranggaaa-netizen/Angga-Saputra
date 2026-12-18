@@ -2722,7 +2722,7 @@ Indosat IM3 : ${isatText}`;
     { id: "mom-comparison", label: "MTM / LFL Comparison", icon: ChartLine, group: "Dashboard" },
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
-    ...(["Admin","PIC"].includes(currentSalesRole) ? [{ id:"staff-scorecard", label:"Staff 360° Performance", icon:ChartNoAxesColumnIncreasing, group:"Dashboard" }] : []),
+    { id:"staff-scorecard", label:"Staff 360° Performance", icon:ChartNoAxesColumnIncreasing, group:"Dashboard" },
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
     ...(currentSalesRole==="Admin" ? [{ id:"blackbook", label:"Blackbook Management", icon:ClipboardList, group:"Operations" }] : []),
     { id: "stock-on-hand", label: "Stock on Hand", icon: Package, group: "Operations" },
@@ -3279,7 +3279,7 @@ Indosat IM3 : ${isatText}`;
               {/* TAB 1: OVERVIEW STORE */}
               {activeTab === "access-log-v3" && currentSalesRole === "Admin" && <AccessLogV3 />}
               {activeTab === "blackbook" && currentSalesRole === "Admin" && <BlackbookManagement />}
-              {activeTab === "staff-scorecard" && ["Admin","PIC"].includes(currentSalesRole) && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark} />}
+              {activeTab === "staff-scorecard" && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark} />}
               {activeTab === "access-log" && currentSalesRole === "Admin" && (
                 <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
                   <h2 className="font-black text-lg text-slate-950 dark:text-white">🔐 Access Log — Riwayat Login</h2>
