@@ -2,28 +2,26 @@ import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { randomUUID } from "node:crypto";
 
 const MODULES = ["app","customer-engagement","feedback","nirwana","bnpl-manual-input"] as const;
-const TABLES = [
-  "CREATE TABLE IF NOT EXISTS system_issue_diagnostics (incidentId TEXT PRIMARY KEY, role TEXT, browser TEXT, device TEXT, httpStatus INTEGER)",
-  "CREATE TABLE IF NOT EXISTS system_error_events (id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, module TEXT NOT NULL, code TEXT NOT NULL, severity TEXT NOT NULL, httpStatus INTEGER, actorHash TEXT NOT NULL, createdAt TEXT NOT NULL, localDay TEXT NOT NULL)",
-  "CREATE INDEX IF NOT EXISTS system_error_events_day_module ON system_error_events(localDay,module)",
-  "CREATE INDEX IF NOT EXISTS system_error_events_incident ON system_error_events(incidentId,createdAt)",
-  "CREATE TABLE IF NOT EXISTS system_incidents (id TEXT PRIMARY KEY, module TEXT NOT NULL, code TEXT NOT NULL, severity TEXT NOT NULL, status TEXT NOT NULL, firstSeen TEXT NOT NULL, lastSeen TEXT NOT NULL, occurrenceCount INTEGER NOT NULL, lastActorHash TEXT NOT NULL, updatedAt TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS system_issue_history (id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, actorId TEXT NOT NULL, actorName TEXT NOT NULL, createdAt TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS admin_notifications (id TEXT PRIMARY KEY, incidentId TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)"
-];
+
 const send=(res:any,status:number,data:any)=>res.status(status).json(data);
 const localDay=(date:Date)=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
 async function hash(value:string){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 export default async function handler(req:any,res:any){
  res.setHeader("Cache-Control","private, no-store");
  const env=req.env||{}, identity=req.identity||null;
- if(env.DIGIPLUS_PRODUCTION_ENABLED==="true"||env.SMART_ISSUE_MONITOR!=="true")return send(res,503,{error:"Smart Issue Monitor sedang Maintenance.",maintenance:true,feature:"SMART_ISSUE_MONITOR"});
+ if(env.SMART_ISSUE_MONITOR!=="true")return send(res,503,{error:"Smart Issue Monitor sedang Maintenance.",maintenance:true,feature:"SMART_ISSUE_MONITOR"});
  const db = resolveOperationsDb(env);
  if(!db||typeof db.prepare!=="function")return send(res,503,{error:"D1 Preview untuk Issue Monitor belum tersedia.",maintenance:true});
  try{
   if(!identity)return send(res,401,{error:"Sesi staff diperlukan."});
   if(identity.role!=="Admin" && !(req.method==="POST" && req.body?.action==="report"))return send(res,403,{error:"Akses Admin diperlukan."});
-  await db.batch(TABLES.map(sql=>db.prepare(sql)));
+  await Promise.all([
+   db.prepare("SELECT incidentId,role,browser,device,httpStatus FROM system_issue_diagnostics LIMIT 0").all(),
+   db.prepare("SELECT id,incidentId,module,code,severity,httpStatus,actorHash,createdAt,localDay FROM system_error_events LIMIT 0").all(),
+   db.prepare("SELECT id,module,code,severity,status,firstSeen,lastSeen,occurrenceCount,lastActorHash,updatedAt FROM system_incidents LIMIT 0").all(),
+   db.prepare("SELECT id,incidentId,action,details,actorId,actorName,createdAt FROM system_issue_history LIMIT 0").all(),
+   db.prepare("SELECT id,incidentId,title,body,status,createdAt,updatedAt FROM admin_notifications LIMIT 0").all()
+  ]);
   if(req.method==="POST"){
    const body=req.body||{},now=new Date(),at=now.toISOString();
    if(body.action==="report"){

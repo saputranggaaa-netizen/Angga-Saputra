@@ -1,9 +1,10 @@
 import { resolveOperationsDb } from "../functions/_lib/operations-db";
 import { googleSheetsWriteToken, previewQf01Token, readGoogleSheetsBatch } from "../functions/_lib/google-readonly";
+import { validateBnplManualInput, hasDuplicateBnplTender, existingBnplTenderTotal, BNPL_PARTNERS } from "../src/lib/bnplManualInputPolicy";
 
 const PREVIEW_QF01_ID = "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk";
 const PRODUCTION_QF01_ID = "1v_QCLTDKORjVnByrzo9qRiivdU8CGO99nJri9jBETWM";
-const PARTNERS = ["Kredivo", "Indodana", "HCI", "Laku 6", "Shopeepaylater", "Akulaku", "SF+"] as const;
+const PARTNERS = BNPL_PARTNERS;
 const FIRST_ROW = 14;
 const LAST_ROW = 1008;
 const HEADER_ROW = 13;
@@ -51,20 +52,10 @@ export default async function handler(req: any, res: any) {
     }
 
     const body = req.body || {};
-    const invoice = invoiceKey(body.invoice);
-    const amount = typeof body.amount === "number" ? body.amount : Number(clean(body.amount).replace(/[.,\s]/g, ""));
-    const tender = clean(body.tender);
-    if (!/^[A-Za-z0-9][A-Za-z0-9/_-]{3,39}$/.test(invoice)) {
-      return json(res, 400, { error: "Nomor invoice tidak valid." });
-    }
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      return json(res, 400, { error: "Nominal transaksi harus berupa angka rupiah bulat di atas 0." });
-    }
-    if (!(PARTNERS as readonly string[]).includes(tender)) {
-      return json(res, 400, { error: "Tender partner tidak sesuai pilihan yang tersedia." });
-    }
-
-    await db.prepare("CREATE TABLE IF NOT EXISTS bnpl_write_lock (slot INTEGER PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL)").run();
+    const validation = validateBnplManualInput(body.invoice, body.amount, body.tender);
+    if (!validation.ok) return json(res, 400, { error: validation.error });
+    const { invoice, amount, tender } = validation.value;
+    await db.prepare("SELECT slot,owner,expires FROM bnpl_write_lock LIMIT 0").all();
     const nonce = crypto.randomUUID();
     const acquired = await db.prepare("INSERT INTO bnpl_write_lock VALUES(1,?,unixepoch()+120) ON CONFLICT(slot) DO UPDATE SET owner=excluded.owner,expires=excluded.expires WHERE expires<=unixepoch()").bind(nonce).run();
     if (acquired.meta?.changes !== 1) return json(res,409,{error:"Transaksi BNPL lain sedang diproses. Muat ulang terlebih dahulu."});
@@ -96,26 +87,17 @@ export default async function handler(req: any, res: any) {
     }
 
     let targetRow = 0;
-    let existingTenderTotal = 0;
+    if (hasDuplicateBnplTender(tableRows, invoice, tender))
+      return json(res, 409, { error: "Invoice dan tender sudah tercatat pada tab BNPL." });
+    const existingTotal = existingBnplTenderTotal(tableRows, invoice);
+    if (existingTotal === null)
+      return json(res, 503, { error: "Nominal BNPL existing tidak dapat diverifikasi. Tidak ada data yang ditulis.", unavailable: true });
     for (let i = 0; i < (tableRows || []).length; i++) {
       const row = tableRows[i] || [];
-      const dateFormula = clean(row[0]);
-      const existingInvoice = invoiceKey(row[1]);
-      const existingTender = clean(row[3]);
-      if (existingInvoice === invoice) {
-        if (existingTender === tender) {
-          return json(res, 409, { error: "Invoice dan tender sudah tercatat pada tab BNPL." });
-        }
-        const existingAmount = rupiahValue(row[2]);
-        if (!Number.isSafeInteger(existingAmount) || existingAmount <= 0) {
-          return json(res, 503, { error: "Nominal BNPL existing tidak dapat diverifikasi. Tidak ada data yang ditulis.", unavailable: true });
-        }
-        existingTenderTotal += existingAmount;
-      }
       const rowIsEmpty = isBlank(row[1]) && isBlank(row[2]) && isBlank(row[3]);
-      if (!targetRow && rowIsEmpty && dateFormula.startsWith("=")) targetRow = FIRST_ROW + i;
+      if (!targetRow && rowIsEmpty && clean(row[0]).startsWith("=")) targetRow = FIRST_ROW + i;
     }
-    if (!Number.isSafeInteger(existingTenderTotal) || existingTenderTotal + amount > sourceTotal) {
+    if (existingTotal + amount > sourceTotal) {
       return json(res, 422, { error: "Total tender BNPL melebihi nominal invoice di DATABASE. Tidak ada data yang ditulis." });
     }
     if (!targetRow || targetRow > LAST_ROW) {

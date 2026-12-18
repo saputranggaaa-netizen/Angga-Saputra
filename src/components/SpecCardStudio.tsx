@@ -1,8 +1,9 @@
 import React,{useState} from 'react'
+import { buildA4ImagePdf, downloadPdf } from '../lib/specCardPdf'
 // @ts-ignore Vite asset URL for local PDF.js worker
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 type CatalogProduct={article:string;name:string;brand:string;price:number|null;stock:number|null}
-type Card={text:string;image:string;brand:string;w:number;label:string}
+type Card={text:string;image:string;brand:string;w:number;label:string;imageWidth:number;imageHeight:number}
 
 export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean}){
  const [cards,set]=useState<Card[]>([]),[chosen,select]=useState<number[]>([])
@@ -41,7 +42,7 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
       canvas.width=480;canvas.height=Math.ceil(viewport.height)
       await p.render({canvas,canvasContext:canvas.getContext('2d')!,viewport}).promise
       const brand=/redmi/i.test(text)?'Redmi':/xiaomi/i.test(text)?'Xiaomi':/oppo|reno|find x/i.test(text)?'OPPO':/motorola|razr|moto /i.test(text)?'Motorola':'Need Review'
-      result.push({text,w,image:canvas.toDataURL('image/jpeg',.92),brand,label:file.name+' · '+i})
+      result.push({text,w,image:canvas.toDataURL('image/jpeg',.92),brand,label:file.name+' · '+i,imageWidth:canvas.width,imageHeight:canvas.height})
       p.cleanup()
      }
     }finally{clearTimeout(timer);await task.destroy()}
@@ -56,6 +57,33 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
   const group=chosen.filter(i=>cards[i].w===width)
   const capacity=width===100&&margin<=5?4:2
   for(let i=0;i<group.length;i+=capacity)sheets.push(group.slice(i,i+capacity))
+ }
+ const pricesVerified=chosen.length>0&&chosen.every(i=>verified(i))
+ async function exportPdf(){
+  if(!pricesVerified||busy)return
+  wait(true);msg('Membuat PDF A4…')
+  try{
+   const pages=await Promise.all(sheets.map(async sheet=>{
+    const cols=cards[sheet[0]].w===100&&margin<=5?2:1
+    return Promise.all(sheet.map(async(id,j)=>{
+     const card=cards[id],product=verified(id)!
+     const image=new Image();image.src=card.image;await image.decode()
+     const canvas=document.createElement('canvas');canvas.width=card.imageWidth;canvas.height=card.imageHeight
+     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable')
+     ctx.drawImage(image,0,0)
+     const band=Math.max(72,Math.round(canvas.height*.2)),y=canvas.height-band
+     ctx.fillStyle='rgba(255,255,255,.96)';ctx.fillRect(0,y,canvas.width,band)
+     ctx.fillStyle='#102a43';ctx.font='bold 19px Arial';ctx.fillText(product.name.slice(0,44),12,y+23,canvas.width-24)
+     ctx.font='bold 18px Arial';ctx.fillText('Rp '+product.price!.toLocaleString('id-ID'),12,y+47,canvas.width-24)
+     ctx.font='14px Arial';ctx.fillText(product.article+' · SOH '+(product.stock??'N/A'),12,y+67,canvas.width-24)
+     const w=card.w,h=w===100?100:120
+     return {dataUrl:canvas.toDataURL('image/jpeg',.94),pixelWidth:canvas.width,pixelHeight:canvas.height,widthMm:w,heightMm:h,leftMm:(210-cols*w)/2+(j%cols)*w,topMm:(297-2*h)/2+Math.floor(j/cols)*h}
+    }))
+   }))
+   downloadPdf(buildA4ImagePdf(pages),'QF01-Smart-Spec-Card-'+new Date().toISOString().slice(0,10)+'.pdf')
+   msg(chosen.length+' kartu diekspor · A4 · skala 100%')
+  }catch{msg('PDF tidak dapat dibuat. Periksa template dan harga yang sudah diverifikasi.')}
+  finally{wait(false)}
  }
  return <section className={'p-5 rounded-xl space-y-4 '+(isDark?'bg-slate-900 text-white':'bg-white text-slate-900')}>
   <h2 className="font-bold">Template Manager · Preview lokal</h2>
@@ -75,7 +103,8 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
     {[5,6,10,15].map(n=><option key={n} value={n}>{n} mm</option>)}
    </select></label>
   </div>
-  <p>{sheets.length} halaman A4 · Target 100% · Cetak terkunci hingga semua harga diverifikasi.</p>
+  <p>{sheets.length} halaman A4 · Kartu 10×10 cm / 15×12 cm · skala cetak 100%. PDF memuat spesifikasi, nama produk, harga dan SOH aktual setelah verifikasi artikel.</p>
+  <button type="button" onClick={()=>void exportPdf()} disabled={!pricesVerified||busy} className="rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-40">{busy?'Membuat PDF…':'Ekspor PDF · Skala 100%'}</button>
   <div className="flex gap-3 overflow-x-auto">
    {sheets.map((sheet,index)=><figure key={index}>
     <div className="relative bg-white" style={{width:210,height:297}}>

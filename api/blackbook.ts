@@ -3,20 +3,20 @@ import { randomUUID } from "node:crypto";
 import { canManageBlackbook } from "../src/lib/blackbookPolicy";
 
 const send = (res: any, status: number, data: any) => res.status(status).json(data);
-const schema = [
-  "CREATE TABLE IF NOT EXISTS preview_blackbook (id TEXT PRIMARY KEY, salesId TEXT NOT NULL, salesName TEXT NOT NULL, category TEXT NOT NULL, incidentDate TEXT NOT NULL, description TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '', clarification TEXT NOT NULL DEFAULT '', coaching TEXT NOT NULL DEFAULT '', resolutionStatus TEXT NOT NULL DEFAULT 'Open', verified INTEGER NOT NULL DEFAULT 0, penaltyPoints INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL, createdBy TEXT NOT NULL, updatedAt TEXT NOT NULL, updatedBy TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS preview_blackbook_audit (id TEXT PRIMARY KEY, blackbookId TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, actorId TEXT NOT NULL, actorName TEXT NOT NULL, createdAt TEXT NOT NULL)"
-];
+
 const penalties: Record<string, number> = { Minor: 2, Moderate: 5, Major: 10 };
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "private, no-store");
   const env = req.env || {};
-  if (env.DIGIPLUS_PRODUCTION_ENABLED === "true" || env.BLACKBOOK !== "true") return send(res, 503, { error: "Blackbook sedang Maintenance.", maintenance: true, feature: "BLACKBOOK" });
+  if (env.BLACKBOOK !== "true") return send(res, 503, { error: "Blackbook sedang Maintenance.", maintenance: true, feature: "BLACKBOOK" });
   const db = resolveOperationsDb(env), identity = req.identity || null;
   if (!db || typeof db.prepare !== "function") return send(res, 503, { error: "Database Preview Blackbook belum tersedia.", maintenance: true });
   if (!canManageBlackbook(identity?.role)) return send(res, 403, { error: "Blackbook hanya dapat dilihat Store Leader/Admin." });
   try {
-    for (const sql of schema) await db.prepare(sql).run();
+    await Promise.all([
+      db.prepare("SELECT id,salesId,salesName,category,incidentDate,description,evidence,clarification,coaching,resolutionStatus,verified,penaltyPoints,createdAt,createdBy,updatedAt,updatedBy FROM preview_blackbook LIMIT 0").all(),
+      db.prepare("SELECT id,blackbookId,action,details,actorId,actorName,createdAt FROM preview_blackbook_audit LIMIT 0").all(),
+    ]);
     if (req.method === "GET") {
       const url = new URL(req.url, "https://qf01.invalid"), salesId = url.searchParams.get("salesId");
       const rows = await db.prepare("SELECT b.*, (SELECT actorId FROM preview_blackbook_audit WHERE blackbookId=b.id AND action='verified' ORDER BY createdAt DESC LIMIT 1) AS verifiedBy, (SELECT MAX(createdAt) FROM preview_blackbook_audit WHERE blackbookId=b.id AND action='verified') AS verifiedAt FROM preview_blackbook b" + (salesId ? " WHERE salesId=?" : "") + " ORDER BY incidentDate DESC, createdAt DESC").bind(...(salesId ? [salesId] : [])).all();
