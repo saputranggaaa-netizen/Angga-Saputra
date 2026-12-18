@@ -8,7 +8,7 @@ function workbook(days=18,brokenSubtotal=false){
  for(let day=1;day<=days;day++){
   const date=String(day).padStart(2,"0")+"-12-2026",amount=1000000;total+=amount;
   rows.push([date,null,null],["99999999 / SYNTHETIC QA",null,null],["SYNTHETIC QA PRODUCT","SYNTHETIC-ARTICLE",null],[amount,"99990000"+String(day).padStart(2,"0"),amount]);
-  rows.push(["Total For 99999999 / SYNTHETIC QA",amount+(brokenSubtotal&&day===1?1:0),null]);
+  rows.push(["Total For 99999999 / SYNTHETIC QA",amount+(brokenSubtotal&&day===1?2:0),null]);
  }
  rows.push(["Page: 1 of 1",null,null],["Grand Total:",total,null]);
  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),"RAW SalesPerson");
