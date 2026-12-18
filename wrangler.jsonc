@@ -16,6 +16,11 @@
       ]
     },
     "production": {
+      "vars": {
+        "BLACKBOOK": "true",
+        "BNPL_MANUAL_INPUT": "true",
+        "SMART_ISSUE_MONITOR": "true"
+      },
       "d1_databases": [
         {
           "binding": "DIGIPLUS_OPERATIONS_DB",

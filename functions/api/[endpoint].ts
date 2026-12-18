@@ -19,6 +19,8 @@ import h8 from "../../api/price-list-documents";
 import h9 from "../../api/product-catalog";
 import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
+import h12 from "../../api/bnpl-manual-input";
+import h17 from "../../api/smart-issue-monitor";
 import h13 from "../../api/access-log-v3";
 import h15 from "../../api/blackbook";
 import h16 from "../../api/staff-scorecard";
@@ -35,6 +37,8 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "product-catalog": h9,
   "samsung-promos": h10,
   "store-traffic": h11,
+  "bnpl-manual-input": h12,
+  "smart-issue-monitor": h17,
   "access-log-v3": h13,
   "blackbook": h15,
   "staff-scorecard": h16,

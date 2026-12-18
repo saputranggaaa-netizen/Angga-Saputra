@@ -15,6 +15,10 @@ import AccessLogV3 from "./components/AccessLogV3";
 import BlackbookManagement from "./components/BlackbookManagement";
 import StaffScorecard360 from "./components/StaffScorecard360";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
+import BnplManualInput from "./components/BnplManualInput";
+import SmartIssueInbox from "./components/SmartIssueInbox";
+import { installSmartIssueErrorListeners } from "./lib/smartIssueReporter";
+const SpecCardStudio = React.lazy(() => import("./components/SpecCardStudio"));
 function accessV3DeviceId(): string {
   try { const key="digiplus_access_device_v3"; const saved=localStorage.getItem(key)||""; if (/^[a-f0-9-]{36}$/i.test(saved)) return saved; const value=crypto.randomUUID(); localStorage.setItem(key,value); return value; } catch { return ""; }
 }
@@ -254,6 +258,8 @@ type MenuTab =
   | "access-log-v3"
   | "blackbook"
   | "staff-scorecard"
+  | "spec-studio"
+  | "smart-issues"
   | "product-search"
   | "qoala-ar"
   | "mom-comparison"
@@ -427,6 +433,7 @@ const DEFAULT_FEEDBACKS: FeedbackItem[] = [
 ];
 
 export default function DigiplusOperationalEngine() {
+  useEffect(()=>installSmartIssueErrorListeners(),[]);
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [uploadModalOpen, setUploadModalOpen] = useState<boolean>(false);
 
@@ -2722,6 +2729,7 @@ Indosat IM3 : ${isatText}`;
     { id: "mom-comparison", label: "MTM / LFL Comparison", icon: ChartLine, group: "Dashboard" },
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
+    ...(currentSalesRole === "Admin" ? [{ id: "spec-studio", label: "Smart Spec Card", icon: Layers, group: "Dashboard" }] : []),
     { id:"staff-scorecard", label:"Staff 360° Performance", icon:ChartNoAxesColumnIncreasing, group:"Dashboard" },
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
     ...(currentSalesRole==="Admin" ? [{ id:"blackbook", label:"Blackbook Management", icon:ClipboardList, group:"Operations" }] : []),
@@ -2740,7 +2748,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }, { id: "access-log-v3", label: "Access Log V3 (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "smart-issues", label: "Smart Issue Intelligence", icon: ShieldCheck, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }, { id: "access-log-v3", label: "Access Log V3 (Admin)", icon: History, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
@@ -3279,6 +3287,8 @@ Indosat IM3 : ${isatText}`;
               {/* TAB 1: OVERVIEW STORE */}
               {activeTab === "access-log-v3" && currentSalesRole === "Admin" && <AccessLogV3 />}
               {activeTab === "blackbook" && currentSalesRole === "Admin" && <BlackbookManagement />}
+              {activeTab === "spec-studio" && currentSalesRole === "Admin" && <React.Suspense fallback={<p>Memuat PDF…</p>}><SpecCardStudio role={currentSalesRole} isDark={isDark}/></React.Suspense>}
+              {activeTab === "smart-issues" && currentSalesRole === "Admin" && <SmartIssueInbox role={currentSalesRole} isDark={isDark}/>}
               {activeTab === "staff-scorecard" && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark} />}
               {activeTab === "access-log" && currentSalesRole === "Admin" && (
                 <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
@@ -5022,6 +5032,7 @@ return <div className="space-y-5">
                       </div>
                     </div>
 
+                    <BnplManualInput onSaved={handleRefresh}/>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                       {bnplSummary.tenders.map((td, idx) => (
                         <div key={idx} className={`p-3.5 rounded-2xl border ${innerBg}`}>
