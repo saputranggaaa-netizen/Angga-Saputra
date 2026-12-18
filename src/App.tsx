@@ -2748,7 +2748,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "smart-issues", label: "Smart Issue Intelligence", icon: ShieldCheck, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }, { id: "access-log-v3", label: "Access Log V3 (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "smart-issues", label: "Smart Issue Intelligence", icon: ShieldCheck, group: "Reports" }, { id: "access-log-v3", label: "Access Log V3 (Admin)", icon: History, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
