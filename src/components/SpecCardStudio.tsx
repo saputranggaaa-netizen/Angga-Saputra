@@ -28,7 +28,7 @@ function guessPriceBox(items:any[],width:number,height:number,pdfWidth:number):P
  if((right-left)/width>.88||(bottom-top)/height>.28)return {x:.17,y:.53,w:.66,h:.17};
  return {x:left/width,y:top/height,w:(right-left)/width,h:(bottom-top)/height};
 }
-async function parsePdf(bytes:Uint8Array,templateId:string,templateName:string):Promise<Card[]>{
+async function parsePdf(bytes:Uint8Array,templateId:string,templateName:string,onPage?:(page:number,total:number)=>void):Promise<Card[]>{
  const pdfjs=await import("pdfjs-dist");pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
  if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("Invalid PDF");
  const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000} as any);
@@ -48,7 +48,7 @@ async function parsePdf(bytes:Uint8Array,templateId:string,templateName:string):
    const size:SizeKey=w>=145||h>=145?"15x12":"10x10";
    const image=canvas.toDataURL("image/jpeg",.94),bitmap=new Image();bitmap.src=image;await bitmap.decode();
    result.push({id:templateId+":"+i,templateId,templateName,page:i,text,image,bitmap,brand:specCardBrandFromText(text),sourceWidth:canvas.width,sourceHeight:canvas.height,priceBox:guessPriceBox(content.items,canvas.width,canvas.height,v.width),size});
-   page.cleanup();
+   page.cleanup();onPage?.(i,doc.numPages);
   }
   return result;
  }finally{clearTimeout(timer);await task.destroy()}
@@ -58,6 +58,24 @@ async function parseStored(template:StoredTemplate):Promise<Card[]>{
  const d=await r.json();if(!r.ok||typeof d.pdfBase64!=="string")throw Error(d.error||"Template could not be loaded");
  const raw=atob(d.pdfBase64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
  return parsePdf(bytes,template.id,template.name);
+}
+function uploadTemplate(payload:{name:string;pdfBase64:string;pageCount:number},onProgress:(percent:number)=>void):Promise<any>{
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  xhr.open("POST","/api/spec-card-templates");
+  xhr.withCredentials=true;xhr.timeout=180000;xhr.responseType="json";
+  xhr.setRequestHeader("Content-Type","application/json");
+  xhr.upload.onprogress=event=>{if(event.lengthComputable&&event.total>0)onProgress(Math.min(100,Math.round(event.loaded/event.total*100)))};
+  xhr.onload=()=>{
+   const response=xhr.response&&typeof xhr.response==="object"?xhr.response:(()=>{try{return JSON.parse(xhr.responseText||"{}")}catch{return {}}})();
+   if(xhr.status>=200&&xhr.status<300)resolve(response);
+   else reject(new Error(response.error||"Upload template gagal (HTTP "+xhr.status+")"));
+  };
+  xhr.onerror=()=>reject(new Error("Koneksi upload terputus"));
+  xhr.ontimeout=()=>reject(new Error("Upload melewati batas waktu"));
+  xhr.onabort=()=>reject(new Error("Upload dibatalkan"));
+  xhr.send(JSON.stringify(payload));
+ });
 }
 function makeTicket(card:Card,product:Product,size:SizeKey):SpecCardPdfImage{
  const mm=sizeMm(size),pixelScale=8,targetW=mm.width*pixelScale,targetH=mm.height*pixelScale;
@@ -87,6 +105,7 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
  const [cards,setCards]=useState<Card[]>([]),[templates,setTemplates]=useState<StoredTemplate[]>([]),[chosen,select]=useState<string[]>([]);
  const [brand,filter]=useState(""),[q,search]=useState(""),[status,msg]=useState("Memuat template tersimpan…");
  const [busy,wait]=useState(false),[catalog,setCatalog]=useState<Product[]>([]),[catalogStatus,setCatalogStatus]=useState("Sinkronkan Price List & SOH QF01");
+ const [importProgress,setImportProgress]=useState<number|null>(null),[importDetail,setImportDetail]=useState("");
  const [matches,setMatches]=useState<Record<string,string>>({}),[details,setDetails]=useState<Record<string,boolean>>({});
  const cardBg=isDark?"bg-slate-900 text-white border-slate-700":"bg-white text-slate-900 border-slate-200",soft=isDark?"bg-slate-800 border-slate-700":"bg-slate-50 border-slate-200";
  const refreshCatalog=useCallback(async()=>{
@@ -137,23 +156,47 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
  };
  const a4Pages=useMemo(()=>{try{return makePages(selectedCards)}catch{return []}},[selectedCards,matches,catalog,sizes]);
  async function importFiles(files:File[]){
-  if(!files.length||busy)return;wait(true);msg("Memeriksa PDF template…");
+  const queue=Array.from(files);
+  if(!queue.length||busy)return;
+  if(templates.length+queue.length>20){msg("Antrean melebihi batas 20 template aktif.");return}
+  wait(true);setImportProgress(0);setImportDetail("Menyiapkan antrean "+queue.length+" PDF…");msg("Antrean import dimulai · "+queue.length+" file");
+  let totalAdded=0;
   try{
-   const additions:Card[]=[],newTemplates:StoredTemplate[]=[];
-   for(const file of files.slice(0,4)){
-    if(file.size<8||file.size>2*1024*1024)throw Error(file.name+" melebihi batas 2 MB per PDF");
-    const bytes=new Uint8Array(await file.arrayBuffer()),raw=base64(bytes);
-    const validation=await parsePdf(bytes,"pending",file.name);
-    if(cards.length+additions.length+validation.length>160)throw Error("Maksimal 160 ticket tersimpan");
-    const response=await fetch("/api/spec-card-templates",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,pdfBase64:raw,pageCount:validation.length})});
-    const saved=await response.json();if(!response.ok||!saved.template?.id)throw Error(saved.error||"Gagal menyimpan template");
-    const parsed=validation.map(c=>({...c,id:saved.template.id+":"+c.page,templateId:saved.template.id,templateName:saved.template.name}));
-    additions.push(...parsed);newTemplates.push(saved.template);
+   for(let index=0;index<queue.length;index++){
+    const file=queue[index],prefix="File "+(index+1)+"/"+queue.length+" · "+file.name;
+    if(file.size<8||file.size>25*1024*1024)throw Error(prefix+" melebihi batas 25 MB");
+    setImportDetail(prefix+" · Membaca PDF");
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    const validation=await parsePdf(bytes,"pending",file.name,(page,total)=>{
+     const localPercent=Math.round(55*page/total);
+     setImportProgress(Math.min(95,Math.round((index+localPercent/100)/queue.length*100)));
+     setImportDetail(prefix+" · Membaca halaman "+page+"/"+total);
+    });
+    if(cards.length+totalAdded+validation.length>160)throw Error(prefix+" membuat batas 160 ticket terlampaui");
+    const pdfBase64=base64(bytes);
+    setImportDetail(prefix+" · Upload PDF "+(file.size/1024/1024).toFixed(1)+" MB");
+    setImportProgress(Math.round((index+55/100)/queue.length*100));
+    const saved=await uploadTemplate({name:file.name,pdfBase64,pageCount:validation.length},percent=>{
+     const localPercent=55+40*percent/100;
+     setImportProgress(Math.min(95,Math.round((index+localPercent/100)/queue.length*100)));
+     setImportDetail(prefix+" · Mengirim "+percent+"%");
+    });
+    if(!saved.template?.id)throw Error(saved.error||"Respons penyimpanan template tidak valid");
+    const additions=validation.map(card=>({...card,id:saved.template.id+":"+card.page,templateId:saved.template.id,templateName:saved.template.name||file.name}));
+    setTemplates(previous=>[saved.template,...previous]);
+    setCards(previous=>[...previous,...additions]);
+    setMatches(previous=>{const next={...previous};for(const card of additions){const guess=chooseSpecCardMatch(rankSpecCardMatches(card.text,catalog,card.brand));if(guess)next[card.id]=guess}return next});
+    totalAdded+=additions.length;
+    setImportProgress(Math.round((index+1)/queue.length*100));
+    setImportDetail(prefix+" · Tersimpan di D1");
    }
-   setTemplates(prev=>[...newTemplates,...prev]);setCards(prev=>[...prev,...additions]);setMatches(prev=>{const next={...prev};for(const card of additions){const guess=chooseSpecCardMatch(rankSpecCardMatches(card.text,catalog,card.brand));if(guess)next[card.id]=guess}return next});
-   msg(additions.length+" ticket tersimpan dan tersinkron antarperangkat · desain PDF asli dipertahankan");
-  }catch(e){msg("Import gagal: "+String((e as Error).message||"Format PDF tidak valid"))}
-  finally{wait(false)}
+   setImportProgress(100);setImportDetail(queue.length+" file selesai · "+totalAdded+" ticket siap di galeri");
+   msg(queue.length+" PDF tersimpan lintas perangkat · "+totalAdded+" ticket tampil di galeri");
+  }catch(error){
+   const message=String((error as Error).message||"PDF tidak dapat diproses");
+   setImportDetail(message);
+   msg("Import antrean berhenti: "+message);
+  }finally{wait(false)}
  }
  async function removeTemplate(template:StoredTemplate){
   if(busy)return;wait(true);
@@ -174,10 +217,11 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
  return <section className={"space-y-5 rounded-3xl border p-4 sm:p-6 "+cardBg}>
   <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
    <div><p className="text-xs font-bold uppercase tracking-[.2em] text-blue-600">QF01 · Store Leader/Admin</p><h2 className="text-2xl font-black">Price Ticket Studio</h2><p className="mt-1 text-sm opacity-70">Template PDF persisten · artwork, logo, spesifikasi dan QR asli tetap utuh.</p></div>
-   <label className="inline-flex cursor-pointer items-center justify-center rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-600">{busy?"Memproses…":"Import PDF Template"}<input className="sr-only" type="file" multiple accept="application/pdf,.pdf" disabled={busy} onChange={e=>{void importFiles(Array.from(e.target.files||[]));e.currentTarget.value=""}}/></label>
+   <label className="inline-flex cursor-pointer items-center justify-center rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white hover:bg-blue-600">{busy?"Import PDF · "+(importProgress??0)+"%":"Import PDF Template"}<input className="sr-only" type="file" multiple accept="application/pdf,.pdf" disabled={busy} onChange={e=>{void importFiles(Array.from(e.target.files||[]));e.currentTarget.value=""}}/></label>
   </header>
   <div className={"rounded-2xl border p-3 sm:p-4 "+soft}>
-   <p role="status" className="text-sm font-semibold">{status}</p><p className="mt-1 text-xs opacity-70">{templates.length} template tersimpan di Production D1 · tersedia lintas perangkat · PDF maksimal 2 MB / 64 halaman.</p>
+   <p role="status" className="text-sm font-semibold">{status}</p>
+   {importProgress!==null&&<div className="mt-2 space-y-1" aria-live="polite"><div className="flex justify-between gap-3 text-xs"><span>{importDetail}</span><span className="font-bold tabular-nums">{importProgress}%</span></div><progress aria-label="Progress import PDF" className="h-2 w-full accent-blue-600" max={100} value={importProgress}/></div>}<p className="mt-1 text-xs opacity-70">{templates.length} template tersimpan di Production D1 · tersedia lintas perangkat · PDF hingga 25 MB per file · antrean beberapa file · maksimal 64 halaman per PDF.</p>
    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs"><span className="rounded-full bg-emerald-500/15 px-3 py-1 font-bold text-emerald-700 dark:text-emerald-300">{updatedCount} ticket harga berhasil diperbarui</span><span className="rounded-full bg-amber-500/15 px-3 py-1 font-bold text-amber-700 dark:text-amber-300">{unmatchedCount} belum tercocokkan</span><span className="rounded-full bg-sky-500/15 px-3 py-1">{catalogStatus}</span></div>
    <div className="mt-3 flex flex-wrap gap-2">{templates.map(t=><span key={t.id} className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs">{t.name} · {t.pageCount} ticket<button type="button" disabled={busy} className="font-bold text-rose-600" aria-label={"Arsipkan "+t.name} onClick={()=>void removeTemplate(t)}>×</button></span>)}</div>
   </div>
