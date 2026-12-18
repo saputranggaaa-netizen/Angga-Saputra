@@ -1,0 +1,26 @@
+import React,{useCallback,useEffect,useState} from "react";
+type Entry={id:string;salesId:string;salesName:string;category:string;incidentDate:string;description:string;resolutionStatus:string;verified:number;penaltyPoints:number;updatedAt:string};
+const blank={salesId:"",salesName:"",category:"Minor",incidentDate:new Date().toISOString().slice(0,10),description:""};
+export default function BlackbookManagement(){
+ const [entries,setEntries]=useState<Entry[]>([]),[audit,setAudit]=useState<any[]>([]),[form,setForm]=useState(blank),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const load=useCallback(async()=>{setError("");try{const r=await fetch("/api/blackbook",{cache:"no-store",credentials:"same-origin"}),j=await r.json();if(!r.ok)throw Error(j.error||"Blackbook tidak dapat dimuat");setEntries(Array.isArray(j.entries)?j.entries:[]);setAudit(Array.isArray(j.audit)?j.audit:[])}catch(e:any){setError(e.message||"Gagal memuat Blackbook")}},[]);
+ useEffect(()=>{void load()},[load]);
+ const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const r=await fetch("/api/blackbook",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"create",...form})}),j=await r.json();if(!r.ok)throw Error(j.error||"Catatan tidak tersimpan");setForm(blank);await load()}catch(e:any){setError(e.message||"Gagal menyimpan")}finally{setBusy(false)}};
+ const action=async(entry:Entry,kind:"verify"|"update",resolutionStatus?:string)=>{setBusy(true);setError("");try{const r=await fetch("/api/blackbook",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:kind,id:entry.id,updatedAt:entry.updatedAt,resolutionStatus})}),j=await r.json();if(!r.ok)throw Error(j.error||"Perubahan tidak tersimpan");await load()}catch(e:any){setError(e.message||"Gagal memperbarui")}finally{setBusy(false)}};
+ return <section className="space-y-5">
+  <header><h2 className="text-xl font-bold">Blackbook Management</h2><p className="text-sm text-slate-500">Catatan coaching dan tindak lanjut staf. Perubahan dicatat dalam audit trail.</p></header>
+  {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+  <form onSubmit={submit} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 md:grid-cols-2">
+   <input required value={form.salesId} onChange={e=>setForm({...form,salesId:e.target.value})} placeholder="Sales ID" className="rounded-lg border p-2 dark:bg-slate-800"/>
+   <input required value={form.salesName} onChange={e=>setForm({...form,salesName:e.target.value})} placeholder="Nama staff" className="rounded-lg border p-2 dark:bg-slate-800"/>
+   <select value={form.category} onChange={e=>setForm({...form,category:e.target.value})} className="rounded-lg border p-2 dark:bg-slate-800"><option>Minor</option><option>Moderate</option><option>Major</option></select>
+   <input required type="date" value={form.incidentDate} onChange={e=>setForm({...form,incidentDate:e.target.value})} className="rounded-lg border p-2 dark:bg-slate-800"/>
+   <textarea required minLength={5} maxLength={1200} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="Catatan coaching" className="rounded-lg border p-2 dark:bg-slate-800 md:col-span-2"/>
+   <button disabled={busy} className="rounded-lg bg-sky-600 px-4 py-2 font-semibold text-white disabled:opacity-50 md:col-span-2">{busy?"Menyimpan…":"Tambah catatan"}</button>
+  </form>
+  <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="bg-slate-50 dark:bg-slate-800">{["Tanggal","Staff","Kategori","Catatan","Status","Poin","Aksi"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>
+   {entries.length?entries.map(x=><tr key={x.id} className="border-t border-slate-200 dark:border-slate-700"><td className="p-3">{x.incidentDate}</td><td className="p-3">{x.salesName}<div className="text-xs text-slate-500">{x.salesId}</div></td><td className="p-3">{x.category}</td><td className="max-w-sm p-3">{x.description}</td><td className="p-3">{x.resolutionStatus}</td><td className="p-3">{x.penaltyPoints}</td><td className="p-3"><div className="flex gap-2">{!x.verified&&x.resolutionStatus!=="Draft"&&x.resolutionStatus!=="Cancelled"&&<button disabled={busy} onClick={()=>void action(x,"verify")} className="rounded bg-emerald-600 px-2 py-1 text-white">Verifikasi</button>}{x.resolutionStatus!=="Resolved"&&x.resolutionStatus!=="Cancelled"&&<button disabled={busy} onClick={()=>void action(x,"update","Resolved")} className="rounded bg-slate-600 px-2 py-1 text-white">Selesaikan</button>}</div></td></tr>):<tr><td colSpan={7} className="p-8 text-center text-slate-500">Belum ada catatan Blackbook.</td></tr>}
+  </tbody></table></div>
+  <details className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><summary className="cursor-pointer font-semibold">Audit trail ({audit.length})</summary><ul className="mt-2 space-y-1 text-xs">{audit.map(x=><li key={x.id}>{x.createdAt} · {x.actorName} · {x.action}</li>)}</ul></details>
+ </section>;
+}
