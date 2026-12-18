@@ -31,7 +31,7 @@ function guessPriceBox(items:any[],width:number,height:number,pdfWidth:number):P
 async function parsePdf(bytes:Uint8Array,templateId:string,templateName:string):Promise<Card[]>{
  const pdfjs=await import("pdfjs-dist");pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
  if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("Invalid PDF");
- const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000});
+ const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000} as any);
  const timer=setTimeout(()=>{void task.destroy()},45000);
  try{
   const doc=await task.promise;if(doc.numPages<1||doc.numPages>64)throw Error("PDF page count is outside limits");
