@@ -21,6 +21,7 @@ import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
 import h13 from "../../api/access-log-v3";
 import h15 from "../../api/blackbook";
+import h16 from "../../api/staff-scorecard";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -36,6 +37,7 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "store-traffic": h11,
   "access-log-v3": h13,
   "blackbook": h15,
+  "staff-scorecard": h16,
 };
 function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -197,7 +199,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "access-log-v3", "blackbook"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "access-log-v3", "blackbook", "staff-scorecard"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -205,7 +207,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return rejected(503, "API hostname tidak diizinkan.");
   }
   const isolatedPreviewEnv = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
-  const runtimeEnv = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true", ACCESS_LOG_V3: "true", BLACKBOOK: "true" } : isolatedPreviewEnv;
+  const runtimeEnv = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true", ACCESS_LOG_V3: "true", BLACKBOOK: "true", STAFF_SCORECARD: "true" } : isolatedPreviewEnv;
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {

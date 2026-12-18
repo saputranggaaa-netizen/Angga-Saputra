@@ -13,6 +13,7 @@ import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
 import AccessLogV3 from "./components/AccessLogV3";
 import BlackbookManagement from "./components/BlackbookManagement";
+import StaffScorecard360 from "./components/StaffScorecard360";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 function accessV3DeviceId(): string {
   try { const key="digiplus_access_device_v3"; const saved=localStorage.getItem(key)||""; if (/^[a-f0-9-]{36}$/i.test(saved)) return saved; const value=crypto.randomUUID(); localStorage.setItem(key,value); return value; } catch { return ""; }
@@ -252,6 +253,7 @@ type MenuTab =
   | "access-log"
   | "access-log-v3"
   | "blackbook"
+  | "staff-scorecard"
   | "product-search"
   | "qoala-ar"
   | "mom-comparison"
@@ -2720,6 +2722,7 @@ Indosat IM3 : ${isatText}`;
     { id: "mom-comparison", label: "MTM / LFL Comparison", icon: ChartLine, group: "Dashboard" },
     { id: "est-incentive", label: "Est. Incentive", icon: Wallet, group: "Dashboard" },
     { id: "staff-performance", label: "Staff Performance", icon: Users, group: "Dashboard" },
+    ...(["Admin","PIC"].includes(currentSalesRole) ? [{ id:"staff-scorecard", label:"Staff 360° Performance", icon:ChartNoAxesColumnIncreasing, group:"Dashboard" }] : []),
     { id: "daily-target", label: "Daily Target & Run Rate", icon: Target, group: "Dashboard" },
     ...(currentSalesRole==="Admin" ? [{ id:"blackbook", label:"Blackbook Management", icon:ClipboardList, group:"Operations" }] : []),
     { id: "stock-on-hand", label: "Stock on Hand", icon: Package, group: "Operations" },
@@ -3276,6 +3279,7 @@ Indosat IM3 : ${isatText}`;
               {/* TAB 1: OVERVIEW STORE */}
               {activeTab === "access-log-v3" && currentSalesRole === "Admin" && <AccessLogV3 />}
               {activeTab === "blackbook" && currentSalesRole === "Admin" && <BlackbookManagement />}
+              {activeTab === "staff-scorecard" && ["Admin","PIC"].includes(currentSalesRole) && <StaffScorecard360 salesId={currentSalesId} salesName={currentSalesName} role={currentSalesRole} isDark={isDark} />}
               {activeTab === "access-log" && currentSalesRole === "Admin" && (
                 <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
                   <h2 className="font-black text-lg text-slate-950 dark:text-white">🔐 Access Log — Riwayat Login</h2>
