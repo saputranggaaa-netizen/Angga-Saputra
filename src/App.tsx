@@ -11,6 +11,7 @@ import StockIntelligence from "./StockIntelligence";
 import CheatsheetPromo from "./CheatsheetPromo";
 import AccessoriesScanner from "./AccessoriesScanner";
 import RawSalesUpload from "./RawSalesUpload";
+import AccessLogV3 from "./components/AccessLogV3";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 
 const ADMIN_ID = import.meta.env.VITE_PREVIEW_ADMIN_SALES_ID || "22008089";
@@ -241,6 +242,7 @@ type MenuTab =
   | "sales-detail"
   | "admin-audit"
   | "access-log"
+  | "access-log-v3"
   | "product-search"
   | "qoala-ar"
   | "mom-comparison"
@@ -2721,7 +2723,7 @@ Indosat IM3 : ${isatText}`;
     { id: "bnpl", label: "BNPL Transactions", icon: CreditCard, group: "Reports" },
     { id: "product-search", label: "Cari Produk Terjual", icon: Search, group: "Reports" },
     { id: "sales-detail", label: "Rincian Transaksi Log", icon: ListChecks, group: "Reports" },
-    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }] : []),
+    ...(currentSalesRole === "Admin" ? [{ id: "upload-sales-raw", label: "Upload Sales RAW (Admin)", icon: Receipt, group: "Reports" }, { id: "access-log", label: "Access Log (Admin)", icon: History, group: "Reports" }, { id: "access-log-v3", label: "Access Log V3 (Admin)", icon: History, group: "Reports" }] : []),
   ];
   const navGroups = ["Dashboard", "Operations", "Reports"] as const;
   const navGroupOf = (id: string) => mainNavItems.find(item => item.id === id)?.group || "Dashboard";
@@ -3258,6 +3260,7 @@ Indosat IM3 : ${isatText}`;
           ) : (
             <>
               {/* TAB 1: OVERVIEW STORE */}
+              {activeTab === "access-log-v3" && currentSalesRole === "Admin" && <AccessLogV3 />}
               {activeTab === "access-log" && currentSalesRole === "Admin" && (
                 <div className={cardBg + " p-5 rounded-3xl border space-y-4"}>
                   <h2 className="font-black text-lg text-slate-950 dark:text-white">🔐 Access Log — Riwayat Login</h2>

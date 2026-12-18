@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { canSubmitAccessLogEvent } from "../../src/lib/accessLogPolicy";
 import { previewNirwana } from "../../preview-storage/nirwana";
 import { previewEngagement } from "../../preview-storage/engagement";
 import { previewTraffic } from "../../preview-storage/traffic";
@@ -18,6 +19,7 @@ import h8 from "../../api/price-list-documents";
 import h9 from "../../api/product-catalog";
 import h10 from "../../api/samsung-promos";
 import h11 from "../../api/store-traffic";
+import h13 from "../../api/access-log-v3";
 const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "access-log": h0,
   "admin-session": h1,
@@ -31,6 +33,7 @@ const handlers: Record<string, (req:any,res:any)=>Promise<any>> = {
   "product-catalog": h9,
   "samsung-promos": h10,
   "store-traffic": h11,
+  "access-log-v3": h13,
 };
 function rejected(status: number, error: string) {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -192,7 +195,7 @@ async function issuePreviewStaffSession(id: string, env: Record<string, unknown>
 async function handleApi(context: {request:Request; env:Record<string,unknown>; params:Record<string,string|string[]>}) {
   const {request,env,params}=context;
   const endpoint=params.endpoint;
-  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
+  if(typeof endpoint!=="string" || (!["dashboard-sales", "dashboard-session", "preview-data", "access-log-v3"].includes(endpoint) && !Object.hasOwn(handlers,endpoint)))
     return Response.json({error:"API not found"},{status:404,headers:{"Cache-Control":"no-store"}});
   const url = new URL(request.url);
   const isProduction = url.hostname === "digiplusgrandindonesia.pages.dev";
@@ -200,7 +203,7 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     return rejected(503, "API hostname tidak diizinkan.");
   }
   const isolatedPreviewEnv = { ...env, DIGIPLUS_PREVIEW_TEST_QF01_ID: "1TRo9Ve_2R_p8UN5dqS_EuHgbVuI9PNcQtnsWVqpzPqk", DIGIPLUS_PREVIEW_TEST_PRICE_ID: "1ADzmCmLvLkNiG4gtRx10SxEwBqwcAppj3oKfxfbe1aQ" };
-  const runtimeEnv = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true" } : isolatedPreviewEnv;
+  const runtimeEnv = isProduction ? { ...env, DIGIPLUS_PRODUCTION_ENABLED: "true", ACCESS_LOG_V3: "true" } : isolatedPreviewEnv;
   const { method } = request;
   const read = method === "GET" || method === "HEAD";
   if (!read && request.headers.get("Origin") !== url.origin) {
@@ -274,8 +277,8 @@ async function handleApi(context: {request:Request; env:Record<string,unknown>; 
     if (endpoint === "samsung-promos" && method !== "GET" && identity.role !== "Admin") return rejected(403, "Upload hanya untuk Admin.");
     if (method === "POST" && identity.role !== "Admin") {
       const body = await request.clone().json().catch(() => null) as { salesId?: unknown } | null;
-      if (["access-log", "store-traffic", "customer-engagement", "nirwana"].includes(endpoint) &&
-          body?.salesId !== undefined && String(body.salesId).trim() !== identity.id) {
+      if (["access-log", "access-log-v3", "store-traffic", "customer-engagement", "nirwana"].includes(endpoint) &&
+          !canSubmitAccessLogEvent(identity.id, body?.salesId)) {
         return rejected(403, "Akun hanya dapat mengirim aktivitas miliknya sendiri.");
       }
     }
