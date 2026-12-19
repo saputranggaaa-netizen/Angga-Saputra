@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useState} from "react";
 import { buildA4ImagePdf,buildTicketImagePdf,downloadPdf,type SpecCardPdfImage } from "../lib/specCardPdf";
+import { batchSpecCardPdfChunks, splitSpecCardPdfBase64 } from "../lib/specCardTemplateChunks";
 import { chooseSpecCardMatch,rankSpecCardMatches,specCardBrandFromText,type SpecCatalogProduct } from "../lib/specCardMatching";
 // @ts-ignore Vite asset URL for local PDF.js worker
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -59,23 +60,33 @@ async function parseStored(template:StoredTemplate):Promise<Card[]>{
  const raw=atob(d.pdfBase64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
  return parsePdf(bytes,template.id,template.name);
 }
-function uploadTemplate(payload:{name:string;pdfBase64:string;pageCount:number},onProgress:(percent:number)=>void):Promise<any>{
- return new Promise((resolve,reject)=>{
-  const xhr=new XMLHttpRequest();
-  xhr.open("POST","/api/spec-card-templates");
-  xhr.withCredentials=true;xhr.timeout=180000;xhr.responseType="json";
-  xhr.setRequestHeader("Content-Type","application/json");
-  xhr.upload.onprogress=event=>{if(event.lengthComputable&&event.total>0)onProgress(Math.min(100,Math.round(event.loaded/event.total*100)))};
-  xhr.onload=()=>{
-   const response=xhr.response&&typeof xhr.response==="object"?xhr.response:(()=>{try{return JSON.parse(xhr.responseText||"{}")}catch{return {}}})();
-   if(xhr.status>=200&&xhr.status<300)resolve(response);
-   else reject(new Error(response.error||"Upload template gagal (HTTP "+xhr.status+")"));
-  };
-  xhr.onerror=()=>reject(new Error("Koneksi upload terputus"));
-  xhr.ontimeout=()=>reject(new Error("Upload melewati batas waktu"));
-  xhr.onabort=()=>reject(new Error("Upload dibatalkan"));
-  xhr.send(JSON.stringify(payload));
- });
+async function uploadTemplate(payload:{name:string;pdfBase64:string;pageCount:number;sizeBytes:number},onProgress:(percent:number)=>void):Promise<any>{
+ const post=async(body:Record<string,unknown>)=>{
+  const response=await fetch("/api/spec-card-templates",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||"Upload template gagal (HTTP "+response.status+")");
+  return result;
+ };
+ let uploadId="";
+ try{
+  const begun=await post({action:"begin",name:payload.name,pageCount:payload.pageCount,sizeBytes:payload.sizeBytes});
+  uploadId=String(begun.uploadId||"");
+  if(!uploadId)throw new Error("Sesi upload template tidak valid");
+  const chunks=splitSpecCardPdfBase64(payload.pdfBase64),batches=batchSpecCardPdfChunks(chunks);
+  if(chunks.length!==Number(begun.chunkCount))throw new Error("Jumlah potongan PDF tidak sesuai ukuran file");
+  onProgress(0);
+  for(const batch of batches){
+   await post({action:"chunk-batch",uploadId,startIndex:batch.startIndex,chunks:batch.chunks});
+   onProgress(Math.min(99,Math.round((batch.startIndex+batch.chunks.length)/chunks.length*100)));
+  }
+  const saved=await post({action:"commit",uploadId});
+  uploadId="";
+  onProgress(100);
+  return saved;
+ }catch(error){
+  if(uploadId)await post({action:"abort",uploadId}).catch(()=>undefined);
+  throw error;
+ }
 }
 function makeTicket(card:Card,product:Product,size:SizeKey):SpecCardPdfImage{
  const mm=sizeMm(size),pixelScale=8,targetW=mm.width*pixelScale,targetH=mm.height*pixelScale;
@@ -176,7 +187,7 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
     const pdfBase64=base64(bytes);
     setImportDetail(prefix+" · Upload PDF "+(file.size/1024/1024).toFixed(1)+" MB");
     setImportProgress(Math.round((index+55/100)/queue.length*100));
-    const saved=await uploadTemplate({name:file.name,pdfBase64,pageCount:validation.length},percent=>{
+    const saved=await uploadTemplate({name:file.name,pdfBase64,pageCount:validation.length,sizeBytes:file.size},percent=>{
      const localPercent=55+40*percent/100;
      setImportProgress(Math.min(95,Math.round((index+localPercent/100)/queue.length*100)));
      setImportDetail(prefix+" · Mengirim "+percent+"%");

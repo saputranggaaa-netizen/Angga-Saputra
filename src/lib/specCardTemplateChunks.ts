@@ -20,3 +20,12 @@ export function joinSpecCardPdfChunks(chunks:Array<{index:number;base64:string}>
  if(expectedBase64Length!==undefined&&joined.length!==expectedBase64Length)throw new Error("PDF chunk length mismatch");
  return joined;
 }
+
+export const SPEC_CARD_PDF_UPLOAD_BATCH_CHUNKS=8;
+
+export function batchSpecCardPdfChunks(chunks:string[],batchSize=SPEC_CARD_PDF_UPLOAD_BATCH_CHUNKS):Array<{startIndex:number;chunks:string[]}>{
+ if(!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>8)throw new Error("Invalid PDF upload batch size");
+ const batches:Array<{startIndex:number;chunks:string[]}>=[];
+ for(let startIndex=0;startIndex<chunks.length;startIndex+=batchSize)batches.push({startIndex,chunks:chunks.slice(startIndex,startIndex+batchSize)});
+ return batches;
+}
