@@ -14,6 +14,8 @@ import RawSalesUpload from "./RawSalesUpload";
 import AccessLogV3 from "./components/AccessLogV3";
 import BlackbookManagement from "./components/BlackbookManagement";
 import StaffScorecard360 from "./components/StaffScorecard360";
+import AccessoriesIntelligence from "./components/AccessoriesIntelligence";
+import { buildAccessories } from "./lib/accessoriesIntelligence";
 import TeamFeedbackTimeline from "./TeamFeedbackTimeline";
 import BnplManualInput from "./components/BnplManualInput";
 import SmartIssueInbox from "./components/SmartIssueInbox";
@@ -293,6 +295,7 @@ interface RawTransaction {
   brand: string;
   brandName?: string;
   groupCategory: string;
+  accessorySourceGroup?: string;
   weekLabel: string;
   supplier?: string;
   incentives: [number, number, number, number, number];
@@ -855,6 +858,7 @@ export default function DigiplusOperationalEngine() {
         const productType = String(c[9]?.v || "").trim();
         const brand = String(c[10]?.v || "").trim().toUpperCase();
         let groupCategory = String(c[11]?.v || "").trim().toUpperCase();
+        const accessorySourceGroup=groupCategory;
         const weekLabel = String(c[14]?.v || "").trim();
         const supplier = String(c[15]?.v || c[15]?.f || "").trim().toUpperCase();
 
@@ -890,6 +894,7 @@ export default function DigiplusOperationalEngine() {
             productType,
             brand,
             groupCategory,
+            accessorySourceGroup,
             weekLabel,
             supplier,
             incentives: [17, 18, 19, 20, 21].map(i => parseIncentive(c[i])) as [number, number, number, number, number],
@@ -4051,6 +4056,7 @@ Indosat IM3 : ${isatText}`;
                       </div>;
                     })()}
                   </section>
+                  {calendarWeekly.current && (()=>{const w=calendarWeekly.current,prev=calendarWeekly.previous; const get=(rows:RawTransaction[])=>buildAccessories(rows.map(t=>({...t,groupCategory:t.accessorySourceGroup??t.groupCategory}))).filter(x=>currentSalesRole!=="Staff"||x.salesId===currentSalesId);return <AccessoriesIntelligence rows={get(w.rows)} previous={prev?get(prev.rows):undefined} period={w.label+" · "+w.start+" – "+w.end+(prev?" vs "+prev.start+" – "+prev.end:"")} isDark={isDark}/>})()}
                   <section className={`p-5 ${cardBg} border-2 rounded-3xl shadow-xl space-y-4`}>
                     <h2 className="text-lg font-black text-slate-950 dark:text-white">📦 RINCIAN PENJUALAN WEEK BERJALAN VS WEEK SEBELUMNYA</h2>
                     <p className="text-xs text-slate-500">Pembanding lintas bulan otomatis. Growth Actual = perubahan omzet total; Growth Daily Average = perubahan rata-rata omzet per hari teramati.</p>

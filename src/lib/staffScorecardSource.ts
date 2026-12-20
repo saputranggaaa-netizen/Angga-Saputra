@@ -1,3 +1,4 @@
+import { buildAccessories, type AccessorySale } from "./accessoriesIntelligence";
 export type ScorecardSourceRows = { sales: unknown[][]; targets: unknown[][]; engagement: unknown[][]; nirwana: unknown[][] };
 type Row = Record<string, any>;
 const norm = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -89,6 +90,7 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
   };
   const nameById = new Map<string, string>();
   const staff = new Map<string, Row>();
+  const accessoryRows:AccessorySale[]=[];
   for (const row of salesRows.slice(1)) {
     const id = String(value(row, si.id) ?? "").trim(), name = String(value(row, si.name) ?? "").trim();
     if (!/^\d{4,20}$/.test(id) || !name) continue;
@@ -97,7 +99,9 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
     const person = staff.get(id) || { salesId: id, salesName: name, amount: 0, appleUnits: 0, androidUnits: 0, invoices: new Set<string>() };
     person.amount += amount(value(row, si.amount));
     const invoice = String(value(row, si.invoice) ?? "").trim(); if (invoice) person.invoices.add(invoice);
-    const qty = amount(value(row, si.qty)), lob = deviceLob(value(row, si.group), value(row, si.productType), value(row, si.brand));
+    const qty = amount(value(row, si.qty));
+    accessoryRows.push({salesId:id,salesName:name,invoice,qty,amount:amount(value(row,si.amount)),groupCategory:String(value(row,si.group)??""),productType:String(value(row,si.productType)??""),brand:String(value(row,si.brand)??"")});
+    const lob = deviceLob(value(row, si.group), value(row, si.productType), value(row, si.brand));
     if (lob === "Apple Devices") person.appleUnits += qty;
     if (lob === "Android Devices") person.androidUnits += qty;
     staff.set(id, person);
@@ -141,9 +145,10 @@ export function buildStaffScorecard(rows: ScorecardSourceRows, period: string) {
   const nirwana = nirwanaRows.slice(1).filter(row => !!dateInPeriod(value(row, ni.date), period)).map(row => ({
     salesId: String(value(row, ni.id) ?? "").trim(), date: isoSheetDate(value(row, ni.date)), status: String(value(row, ni.status) ?? ""), tryOn: ni.tryOn >= 0 ? value(row, ni.tryOn) : null,
   }));
+  const accessoriesById=new Map(buildAccessories(accessoryRows).map(x=>[x.salesId,x]));
   const result = [...staff.values()].map(person => {
     const activity = activities.get(person.salesId) || { cx: 0, googleReview: 0, newMember: 0 };
-    return { salesId: person.salesId, salesName: person.salesName, amount: person.amount, appleUnits: person.appleUnits, androidUnits: person.androidUnits, uniqueInvoices: person.invoices.size, targetAmount: targetById.get(person.salesId) ?? null, targetWeight: targetWeightById.get(person.salesId) ?? null, activities: activity, attachmentCount: activity.cx + activity.googleReview + activity.newMember, attachmentRate: person.invoices.size ? (activity.cx + activity.googleReview + activity.newMember) / person.invoices.size : null };
+    return { salesId: person.salesId, salesName: person.salesName, amount: person.amount, appleUnits: person.appleUnits, androidUnits: person.androidUnits, uniqueInvoices: person.invoices.size, targetAmount: targetById.get(person.salesId) ?? null, targetWeight: targetWeightById.get(person.salesId) ?? null, accessories:accessoriesById.get(person.salesId)??null, activities: activity, attachmentCount: activity.cx + activity.googleReview + activity.newMember, attachmentRate: person.invoices.size ? (activity.cx + activity.googleReview + activity.newMember) / person.invoices.size : null };
   }).sort((a, b) => (b.attachmentRate ?? -1) - (a.attachmentRate ?? -1));
   return { period, staff: result, nirwana, sources: { sales: true, targets: targetHeaderIndex >= 0, engagement: true, nirwana: true, appleWatchTryOn: ni.tryOn >= 0 }, targetPeriod: period };
 }
