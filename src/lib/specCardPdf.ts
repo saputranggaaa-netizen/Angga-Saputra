@@ -40,3 +40,5 @@ function buildPdf(pages:SpecCardPdfImage[][],paperWidthMm:number,paperHeightMm:n
 export function buildA4ImagePdf(pages:SpecCardPdfImage[][]):Uint8Array{return buildPdf(pages,210,297,true)}
 export function buildTicketImagePdf(ticket:SpecCardPdfImage):Uint8Array{return buildPdf([[{...ticket,leftMm:0,topMm:0}]],ticket.widthMm,ticket.heightMm,false)}
 export function downloadPdf(bytes:Uint8Array,filename:string){const url=URL.createObjectURL(new Blob([bytes.slice().buffer as ArrayBuffer],{type:"application/pdf"}));const a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+
+export function buildA4ReportPdf(pages:SpecCardPdfImage[][]):Uint8Array{return buildPdf(pages,210,297,false)}
