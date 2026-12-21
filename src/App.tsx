@@ -123,8 +123,8 @@ function AndroidBrandPerformance({groups,total,onOpen}:{groups:{name:string,qty:
  </section>;
 }
 
-function PriceCenter({isAdmin,isDark,mode,onNavigate}:{isAdmin:boolean,isDark:boolean,mode:"price"|"soh",onNavigate:(mode:"price"|"soh")=>void}) {
- return <LivePriceCatalog isDark={isDark} isAdmin={isAdmin} mode={mode} onNavigate={onNavigate}/>;
+function PriceCenter({isAdmin,isDark,mode,onNavigate,transactions,historyReady}:{isAdmin:boolean,isDark:boolean,mode:"price"|"soh",onNavigate:(mode:"price"|"soh")=>void,transactions:RawTransaction[],historyReady:boolean}) {
+ return <LivePriceCatalog isDark={isDark} isAdmin={isAdmin} mode={mode} onNavigate={onNavigate} transactions={transactions} historyReady={historyReady}/>;
 }
 
 function StoreForecastOverview({transactions,selectedMonth,isDark}:{transactions:RawTransaction[],selectedMonth:string,isDark:boolean}){
@@ -3340,7 +3340,7 @@ Indosat IM3 : ${isatText}`;
               )}
               {activeTab === "nirwana" && <NirwanaTracking staff={staffList} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
               {activeTab === "store-traffic" && <StoreTraffic transactions={transactions} isAdmin={currentSalesRole==="Admin"} salesId={currentSalesId} salesName={currentSalesName} isDark={isDark}/>}
-              {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter isAdmin={currentSalesRole==="Admin"} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
+              {(activeTab === "price-center" || activeTab === "stock-on-hand") && <PriceCenter transactions={transactions} historyReady={!dataLoadError} isAdmin={currentSalesRole==="Admin"} isDark={isDark} mode={activeTab==="stock-on-hand"?"soh":"price"} onNavigate={mode=>setActiveTab(mode==="soh"?"stock-on-hand":"price-center")}/>}
               {activeTab === "stock-intelligence" && <StockIntelligence isDark={isDark} transactions={transactions}/>}
               {activeTab === "cheatsheet-promo" && <CheatsheetPromo isDark={isDark} isAdmin={currentSalesRole==="Admin"||currentSalesRole==="PIC"}/>} 
               {activeTab === "accessories-scanner" && <AccessoriesScanner isDark={isDark}/>}
