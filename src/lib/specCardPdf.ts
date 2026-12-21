@@ -42,3 +42,5 @@ export function buildTicketImagePdf(ticket:SpecCardPdfImage):Uint8Array{return b
 export function downloadPdf(bytes:Uint8Array,filename:string){const url=URL.createObjectURL(new Blob([bytes.slice().buffer as ArrayBuffer],{type:"application/pdf"}));const a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
 export function buildA4ReportPdf(pages:SpecCardPdfImage[][]):Uint8Array{return buildPdf(pages,210,297,false)}
+
+export function buildA4LandscapeReportPdf(pages:SpecCardPdfImage[][]):Uint8Array{return buildPdf(pages,297,210,false)}
