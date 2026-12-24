@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {growthDelta,growthPercent,contributionRows,priorYearPrefix,reportRows,type GrowthLine} from "./growthIntelligence";
+const row=(name:string,current:number,previous:number|null):GrowthLine=>({name,current,previous,qtyCurrent:1,qtyPrevious:previous===null?null:1});
+test("growth retains unavailable and zero baseline handling",()=>{assert.equal(growthDelta(row("A",50,100)),-50);assert.equal(growthPercent(row("A",50,100)),-50);assert.equal(growthPercent(row("A",50,0)),null);assert.equal(growthDelta(row("A",50,null)),null)});
+test("gross decline and increase shares reconcile separately",()=>{const a=[row("A",50,100),row("B",80,100),row("C",110,100),row("D",5,null)];const down=contributionRows(a,"down"),up=contributionRows(a,"up");assert.equal(down.total,70);assert.equal(up.total,10);assert.ok(Math.abs(down.items.reduce((n,r)=>n+r.share,0)-1)<1e-9);assert.equal(down.items[0].name,"A")});
+test("LFL prefix follows chosen month and year",()=>{assert.equal(priorYearPrefix("Desember2026"),"2025-12");assert.equal(priorYearPrefix("Januari2027"),"2026-01");assert.equal(priorYearPrefix("ALL"),"")});
+test("report retains sub-LOB and numeric values plus unavailable status",()=>{const total=row("Total",100,null);const result=reportRows({mode:"LFL",period:"Test",scope:"All",total,categories:[{...row("Apple",100,null),details:[row("iPhone",100,null)]}]});assert.equal(result.length,3);assert.equal(result[2].Category,"Apple / iPhone");assert.equal(result[2]["Comparison Sales"],"N/A");assert.equal(result[2]["Current Sales"],100)});
