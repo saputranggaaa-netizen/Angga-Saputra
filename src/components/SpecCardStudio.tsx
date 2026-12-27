@@ -3,7 +3,7 @@ import { buildA4ImagePdf,buildTicketImagePdf,downloadPdf,type SpecCardPdfImage }
 import { batchSpecCardPdfChunks, splitSpecCardPdfBase64 } from "../lib/specCardTemplateChunks";
 import { chooseSpecCardMatch,rankSpecCardMatches,specCardBrandFromText,type SpecCatalogProduct } from "../lib/specCardMatching";
 // @ts-ignore Vite asset URL for local PDF.js worker
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 type SizeKey="10x10"|"15x12";
 type PriceBox={x:number;y:number;w:number;h:number};
@@ -29,30 +29,53 @@ function guessPriceBox(items:any[],width:number,height:number,pdfWidth:number):P
  if((right-left)/width>.88||(bottom-top)/height>.28)return {x:.17,y:.53,w:.66,h:.17};
  return {x:left/width,y:top/height,w:(right-left)/width,h:(bottom-top)/height};
 }
+async function readPdfFile(file:File):Promise<Uint8Array>{
+ if(typeof file.arrayBuffer==="function")return new Uint8Array(await file.arrayBuffer());
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{if(reader.result instanceof ArrayBuffer)resolve(new Uint8Array(reader.result));else reject(Error("File PDF tidak dapat dibaca"));};reader.onerror=()=>reject(reader.error||Error("File PDF tidak dapat dibaca"));reader.onabort=()=>reject(Error("Pembacaan PDF dibatalkan"));reader.readAsArrayBuffer(file)});
+}
+function loadTicketImage(src:string):Promise<HTMLImageElement>{
+ return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error("Gambar hasil render PDF tidak dapat dibaca"));image.src=src;});
+}
 async function parsePdf(bytes:Uint8Array,templateId:string,templateName:string,onPage?:(page:number,total:number)=>void):Promise<Card[]>{
- const pdfjs=await import("pdfjs-dist");pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
- if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("Invalid PDF");
- const task=pdfjs.getDocument({data:bytes,isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000} as any);
- const timer=setTimeout(()=>{void task.destroy()},45000);
+ let stage="Memeriksa file PDF";
+ let task:ReturnType<typeof import("pdfjs-dist").getDocument>|undefined;
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ let timedOut=false;
+ const resetTimeout=()=>{clearTimeout(timer);timer=setTimeout(()=>{timedOut=true;void task?.destroy().catch(()=>undefined)},90000)};
  try{
-  const doc=await task.promise;if(doc.numPages<1||doc.numPages>64)throw Error("PDF page count is outside limits");
+  if(bytes.length<8||String.fromCharCode(...bytes.subarray(0,5))!=="%PDF-")throw Error("File bukan PDF yang valid");
+  stage="Memuat PDF.js (mode kompatibilitas Safari)";
+  // @ts-ignore PDF.js ships its legacy runtime without a separate declaration file.
+  const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs") as typeof import("pdfjs-dist");
+  pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
+  stage="Membuka dokumen PDF";
+  // The PDF worker can transfer/detach its input. Preserve the original upload bytes.
+  task=pdfjs.getDocument({data:bytes.slice(),isEvalSupported:false,stopAtErrors:true,maxImageSize:24_000_000,isOffscreenCanvasSupported:false,isImageDecoderSupported:false} as any);
+  resetTimeout();
+  const doc=await task.promise;if(doc.numPages<1||doc.numPages>64)throw Error("PDF harus memiliki 1–64 halaman");
   const result:Card[]=[];
   for(let i=1;i<=doc.numPages;i++){
+   resetTimeout();
+   stage="Membaca halaman "+i+"/"+doc.numPages;
    const page=await doc.getPage(i),v=page.getViewport({scale:1});
    const w=Math.round(v.width*25.4/72),h=Math.round(v.height*25.4/72);
-   if(!((w===100&&h===100)||(w===150&&h===120)))throw Error("PDF pages must be 10×10 or 15×12 cm");
+   if(!((w===100&&h===100)||(w===150&&h===120)))throw Error("Ukuran halaman "+w+"×"+h+" mm; gunakan 10×10 cm atau 15×12 cm");
+   stage="Membaca teks halaman "+i+"/"+doc.numPages;
    const content=await page.getTextContent(),text=content.items.map((item:any)=>String(item.str||"")).join(" ").slice(0,5000);
+   stage="Merender halaman "+i+"/"+doc.numPages;
    const renderWidth=800,viewport=page.getViewport({scale:renderWidth/v.width});
    const canvas=document.createElement("canvas");canvas.width=renderWidth;canvas.height=Math.ceil(viewport.height);
-   const context=canvas.getContext("2d");if(!context)throw Error("Canvas unavailable");
+   const context=canvas.getContext("2d");if(!context)throw Error("Canvas tidak tersedia");
    await page.render({canvas,canvasContext:context,viewport}).promise;
    const size:SizeKey=w>=145||h>=145?"15x12":"10x10";
-   const image=canvas.toDataURL("image/jpeg",.94),bitmap=new Image();bitmap.src=image;await bitmap.decode();
+   stage="Menyiapkan gambar halaman "+i+"/"+doc.numPages;
+   const image=canvas.toDataURL("image/jpeg",.94),bitmap=await loadTicketImage(image);
    result.push({id:templateId+":"+i,templateId,templateName,page:i,text,image,bitmap,brand:specCardBrandFromText(text),sourceWidth:canvas.width,sourceHeight:canvas.height,priceBox:guessPriceBox(content.items,canvas.width,canvas.height,v.width),size});
-   page.cleanup();onPage?.(i,doc.numPages);
+   page.cleanup();canvas.width=0;canvas.height=0;onPage?.(i,doc.numPages);
   }
   return result;
- }finally{clearTimeout(timer);await task.destroy()}
+ }catch(error){const detail=timedOut?"Waktu pemrosesan melebihi 90 detik. Coba PDF yang lebih kecil atau koneksi stabil.":error instanceof Error?error.message:String(error);throw Error(stage+": "+detail)}
+ finally{clearTimeout(timer);if(task)try{await task.destroy()}catch{/* Do not mask the original error. */}}
 }
 async function parseStored(template:StoredTemplate):Promise<Card[]>{
  const r=await fetch("/api/spec-card-templates?id="+encodeURIComponent(template.id),{cache:"no-store",credentials:"same-origin"});
@@ -177,13 +200,15 @@ export default function SpecCardStudio({role,isDark}:{role:string;isDark:boolean
     const file=queue[index],prefix="File "+(index+1)+"/"+queue.length+" · "+file.name;
     if(file.size<8||file.size>25*1024*1024)throw Error(prefix+" melebihi batas 25 MB");
     setImportDetail(prefix+" · Membaca PDF");
-    const bytes=new Uint8Array(await file.arrayBuffer());
+    const bytes=await readPdfFile(file);
+    setImportProgress(Math.max(1,Math.round(index/queue.length*100)));
     const validation=await parsePdf(bytes,"pending",file.name,(page,total)=>{
      const localPercent=Math.round(55*page/total);
      setImportProgress(Math.min(95,Math.round((index+localPercent/100)/queue.length*100)));
      setImportDetail(prefix+" · Membaca halaman "+page+"/"+total);
     });
     if(cards.length+totalAdded+validation.length>160)throw Error(prefix+" membuat batas 160 ticket terlampaui");
+    if(bytes.byteLength!==file.size)throw Error(prefix+" · Buffer PDF tidak utuh. Tidak ada template disimpan.");
     const pdfBase64=base64(bytes);
     setImportDetail(prefix+" · Upload PDF "+(file.size/1024/1024).toFixed(1)+" MB");
     setImportProgress(Math.round((index+55/100)/queue.length*100));
