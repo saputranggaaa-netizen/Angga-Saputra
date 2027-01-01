@@ -640,6 +640,8 @@ export default function DigiplusOperationalEngine() {
   const [storeTotalTarget, setStoreTotalTarget] = useState<number>(0);
   const [targetSheetMonth, setTargetSheetMonth] = useState<string>("");
   const [staffTargets, setStaffTargets] = useState<Record<string, number>>({});
+  const [staffTargetRoster, setStaffTargetRoster] = useState<Record<string, {name:string; targets:Record<string,number>}>>({});
+  const [targetMonths, setTargetMonths] = useState<string[]>([]);
   const [categoryTargets, setCategoryTargets] = useState<Record<string, number>>({});
   const [scheduleData, setScheduleData] = useState<StaffScheduleItem[]>(INITIAL_SCHEDULE);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -905,14 +907,20 @@ export default function DigiplusOperationalEngine() {
       });
       // Google Visualization may omit textual headers due to mixed column types.
       // Use the fixed Pembagian target B:W column layout as a safe fallback.
-      const columns:Record<string,number>={month:1,staff:2,total:4,iphone:5,ipad:6,macbook:7,applewatch:8,apple:9,samsung:10,oppo:11,xiaomi:12,huawei:13,motorola:14,infinix:15,android:16,accessories:17,qoala:18,telkomsel:19,indosat:20,xl:21,vas:22};
+      const columns:Record<string,number>={month:1,nik:2,staff:3,total:6,iphone:7,ipad:8,macbook:9,applewatch:10,apple:11,samsung:12,oppo:13,xiaomi:14,huawei:15,motorola:16,infinix:17,android:18,accessories:19,qoala:20,telkomsel:21,indosat:22,xl:23,vas:24};
+      if(header && norm(cellText(header.c,2))==="nama staff" && !header.c.some((_:any,i:number)=>norm(cellText(header.c,i))==="nik")) {
+        // Legacy Preview fixture has no NIK column and uses its original compact layout.
+        Object.assign(columns,{nik:-1,staff:2,total:4,iphone:5,ipad:6,macbook:7,applewatch:8,apple:9,samsung:10,oppo:11,xiaomi:12,huawei:13,motorola:14,infinix:15,android:16,accessories:17,qoala:18,telkomsel:19,indosat:20,xl:21,vas:22});
+      }
       (header?.c || []).forEach((_:any,i:number)=>{
         const label=norm(cellText(header.c,i));
         if(categories[label])columns[categories[label]]=i;
         if(label==="nama staff")columns.staff=i;
+        if(label==="nik")columns.nik=i;
         if(label==="bulan")columns.month=i;
       });
       const targetMap:Record<string,number>={};
+      const roster:Record<string,{name:string;targets:Record<string,number>}>={};
       const categoryByStaff:Record<string,Record<string,number>>={};
       const categoryTotals:Record<string,number>={};
       const monthNames=["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
@@ -923,7 +931,9 @@ export default function DigiplusOperationalEngine() {
       };
       const currentMonth=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit"}).format(new Date());
       const currentMonthKey=monthNames[Number(currentMonth.slice(5,7))-1]+currentMonth.slice(0,4);
-      const targetMonth=rows.map((r:any)=>normalizeMonth(cellText(r.c||[],columns.month))).find((m:string)=>m===(selectedMonth==="ALL"?currentMonthKey:selectedMonth)) || "";
+      const monthsWithTargets = [...new Set<string>(rows.map((r:any)=>normalizeMonth(cellText(r.c||[],columns.month))).filter(Boolean))];
+      setTargetMonths(monthsWithTargets);
+      const targetMonth=monthsWithTargets.find(m=>m===(selectedMonth==="ALL"?currentMonthKey:selectedMonth)) || "";
       const validMonth=Boolean(targetMonth);
       let parsedGrandTotal=0;
       rows.forEach((r:any)=>{
@@ -940,20 +950,23 @@ export default function DigiplusOperationalEngine() {
         if(!rowMonth || rowMonth!==targetMonth || key==="nama staff")return;
         const perCategory:Record<string,number>={};
         Object.entries(columns).forEach(([category,i])=>{
-          if(!["staff","month"].includes(category))perCategory[category]=parseMoney(c[i]);
+          if(!["staff","month","nik"].includes(category))perCategory[category]=parseMoney(c[i]);
         });
         categoryByStaff[key]=perCategory;
         targetMap[key]=perCategory.total || 0;
+        const nik=cellText(c,columns.nik).replace(/\.0$/, "");
+        if(columns.nik!==columns.staff && /^\d{4,20}$/.test(nik))roster[nik]={name:rawName,targets:perCategory};
       });
       if(!parsedGrandTotal)parsedGrandTotal=Object.values(targetMap).reduce((a,b)=>a+b,0);
       for(const cat of Object.keys(columns)){
-        if(cat==="month"||cat==="staff")continue;
+        if(cat==="month"||cat==="staff"||cat==="nik")continue;
         if(!categoryTotals[cat])categoryTotals[cat]=Object.values(categoryByStaff).reduce((sum,targets)=>sum+(targets[cat]||0),0);
       }
       if(!categoryTotals.total)categoryTotals.total=parsedGrandTotal;
       setTargetSheetMonth(targetMonth);
       setStoreTotalTarget(validMonth?parsedGrandTotal:0);
       setStaffTargets(validMonth?targetMap:{});
+      setStaffTargetRoster(validMonth?roster:{});
       setStaffCategoryTargets(validMonth?categoryByStaff:{});
       setCategoryTargets(validMonth?categoryTotals:{});
       const targetMonthIndex=monthNames.findIndex(n=>targetMonth.startsWith(n));
@@ -1111,13 +1124,14 @@ export default function DigiplusOperationalEngine() {
         if(idx>=0&&idx<12)months.add(names[idx]+iso.slice(0,4));
       }
     });
+    targetMonths.forEach(m=>months.add(m));
     if(targetSheetMonth)months.add(targetSheetMonth);
     if(selectedMonth!=="ALL")months.add(selectedMonth);
     return [...months].sort((a,b)=>{
       const parse=(x:string)=>Number(x.slice(-4))*12+names.findIndex(n=>x.startsWith(n));
       return parse(b)-parse(a);
     });
-  },[transactions,targetSheetMonth,selectedMonth]);
+  },[transactions,targetSheetMonth,targetMonths,selectedMonth]);
   const growthBaseDefault=selectedMonth==="ALL"?(availableMonths[0]||currentSalesMonthKey()):selectedMonth;
   const growthMonthOptions=useMemo(()=>{
     const values=new Set([...availableMonths,momBaseMonth,momCompareMonth].filter(value=>value!=="ALL"));
@@ -1413,11 +1427,12 @@ export default function DigiplusOperationalEngine() {
     const vas=sum(["qoala","telkomsel","indosat","xl","vas"]);
     const actual=rows.reduce((v,t)=>v+t.amount,0);
     const byStaff=new Map<string,{id:string;name:string;amount:number}>();
+    if(valid)Object.entries(staffTargetRoster).forEach(([id,p])=>byStaff.set(id,{id,name:p.name,amount:0}));
     rows.forEach(t=>{const id=t.salesId||t.salesName;if(!id)return;const x=byStaff.get(id)||{id,name:t.salesName||"Sales "+id,amount:0};x.amount+=t.amount;byStaff.set(id,x)});
     const staff=[...byStaff.values()].sort((a,b)=>b.amount-a.amount);
     const categoryRows=[["iPhone","iphone"],["iPad","ipad"],["Mac","macbook"],["Apple Watch","applewatch"],["AirPods","airpods"],["Samsung","samsung"],["Oppo","oppo"],["Xiaomi","xiaomi"],["Huawei","huawei"],["Motorola","motorola"],["Infinix","infinix"],["Qoala","qoala"],["Telkomsel","telkomsel"],["Indosat","indosat"],["XL","xl"]];
     return {today,monthLabel,day,days,valid,actual,apple,android,accessories,vas,staff,totals,categoryRows,targets:valid?{...categoryTargets,total:categoryTargets.total||storeTotalTarget}:{},staffTargets:valid?staffTargets:{}};
-  },[transactions,targetSheetMonth,categoryTargets,staffTargets,storeTotalTarget,selectedMonth]);
+  },[transactions,targetSheetMonth,categoryTargets,staffTargets,staffTargetRoster,storeTotalTarget,selectedMonth]);
   const staffList = useMemo(() => {
     const map: Record<string, {
       salesId: string;
@@ -1431,6 +1446,9 @@ export default function DigiplusOperationalEngine() {
       vasAmount: number;
     }> = {};
 
+    if(selectedMonth===targetSheetMonth)Object.entries(staffTargetRoster).forEach(([id,p])=>{
+      map[id]={salesId:id,name:p.name,total:0,qty:0,invoices:new Set(),appleAmount:0,androidAmount:0,accAmount:0,vasAmount:0};
+    });
     staffPeriodTransactions.forEach((t) => {
       const id = t.salesId || "OTHER";
       if (!map[id]) {
@@ -1474,7 +1492,7 @@ export default function DigiplusOperationalEngine() {
       const atv = invCount > 0 ? Math.round(s.total / invCount) : 0;
 
       const nameKey = s.name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-      const matchedTarget = staffTargets[nameKey];
+      const matchedTarget = staffTargetRoster[s.salesId]?.targets.total ?? staffTargets[nameKey];
 
       const targetQuota = selectedMonth===targetSheetMonth ? (matchedTarget ?? 0) : 0;
       const achv = calcAchv(s.total, targetQuota);
@@ -1501,7 +1519,7 @@ export default function DigiplusOperationalEngine() {
         vasAmount: s.vasAmount,
       };
     });
-  }, [staffPeriodTransactions, staffTargets, storeTotalTarget, selectedMonth, targetSheetMonth]);
+  }, [staffPeriodTransactions, staffTargets, staffTargetRoster, storeTotalTarget, selectedMonth, targetSheetMonth]);
 
   useEffect(() => {
     if (!selectedStaffId && staffList && staffList.length > 0) {
@@ -4015,7 +4033,7 @@ Indosat IM3 : ${isatText}`;
                       const inv=new Set(w.rows.map(t=>t.invoice).filter(Boolean)).size;
                       const groups=["Apple","Android","ACC","VAS"];
                       const groupOf=(t:RawTransaction)=>{const g=(t.groupCategory||"").toUpperCase(),p=(t.productType||"").toUpperCase(),b=(t.brand||"").toUpperCase();return g.includes("VAS")||p.includes("VAS")?"VAS":g.includes("ACC")||p.includes("ACC")?"ACC":g.includes("APPLE")||b.includes("APPLE")||b.includes("IPHONE")?"Apple":"Android";};
-                      const staff=[...new Set(w.rows.map(t=>t.salesId||t.salesName))].map(id=>{const rows=w.rows.filter(t=>(t.salesId||t.salesName)===id);const monthly=staffTargets[id]||0;return {id,name:rows[0]?.salesName||id,amount:amount(rows),qty:qty(rows),invoices:new Set(rows.map(t=>t.invoice)).size,target:monthly/(new Date(Number(selectedMonth.slice(-4)),["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"].findIndex(n=>selectedMonth.startsWith(n))+1,0).getDate()||30)*w.days,acc:amount(rows.filter(t=>groupOf(t)==="ACC")),vas:amount(rows.filter(t=>groupOf(t)==="VAS"))};}).sort((a,b)=>b.amount-a.amount);
+                      const roster=selectedMonth===targetSheetMonth?staffTargetRoster:{}; const staff=[...new Set([...Object.keys(roster),...w.rows.map(t=>t.salesId||t.salesName)])].map(id=>{const rows=w.rows.filter(t=>(t.salesId||t.salesName)===id);const name=roster[id]?.name||rows[0]?.salesName||id;const key=name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");const monthly=selectedMonth===targetSheetMonth?(roster[id]?.targets.total??staffTargets[key]??0):0;return {id,name,amount:amount(rows),qty:qty(rows),invoices:new Set(rows.map(t=>t.invoice).filter(Boolean)).size,target:monthly/(new Date(Number(selectedMonth.slice(-4)),["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"].findIndex(n=>selectedMonth.startsWith(n))+1,0).getDate()||30)*w.days,acc:amount(rows.filter(t=>groupOf(t)==="ACC")),vas:amount(rows.filter(t=>groupOf(t)==="VAS"))};}).sort((a,b)=>b.amount-a.amount);
                       const products=[...new Set(w.rows.map(t=>t.productName))].map(name=>{const rows=w.rows.filter(t=>t.productName===name);return {name,qty:qty(rows),amount:amount(rows)};}).sort((a,b)=>b.qty-a.qty).slice(0,10);
                       const days=Array.from({length:w.days},(_,i)=>{const d=new Date(w.start+"T12:00:00");d.setDate(d.getDate()+i);const iso=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");const rows=w.rows.filter(t=>t.isoDate===iso);return {iso,amount:amount(rows),rows};});
                       const maxDay=Math.max(calendarWeekly.dailyTarget,...days.map(d=>d.amount),1);
@@ -4282,7 +4300,7 @@ return <div className="space-y-5">
                     const targetScale=periodType==="monthly"?1:periodDays/monthDays;
                     const leaderboard=staffList.map(person=>{
                       const key=person.name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-                      const monthly=selectedMonth===targetSheetMonth?Number(staffTargets[key]||0):0;
+                      const monthly=selectedMonth===targetSheetMonth?Number(staffTargetRoster[person.salesId]?.targets.total ?? staffTargets[key] ?? 0):0;
                       const target=monthly>0?monthly*targetScale:null;
                       return {...person,periodTarget:target,periodPct:target?person.totalAmount/target*100:null};
                     }).sort((a,b)=>staffLeaderboardSort==="sales"?b.totalAmount-a.totalAmount:(b.periodPct??-1)-(a.periodPct??-1)||b.totalAmount-a.totalAmount);
@@ -4290,7 +4308,7 @@ return <div className="space-y-5">
                     const matrix=leaderboard.map(person=>{
                       const rows=staffPeriodTransactions.filter(t=>t.salesId===person.salesId);
                       const key=person.name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-                      const targets=selectedMonth===targetSheetMonth?(staffCategoryTargets[key]||{}):{};
+                      const targets=selectedMonth===targetSheetMonth?(staffTargetRoster[person.salesId]?.targets || staffCategoryTargets[key] || {}):{};
                       const groups=[["Apple Devices","apple",rows.filter(t=>(t.brand==="APPLE"&&t.groupCategory==="DEVICES")||/\bAIRPODS?\b/i.test(t.productName||""))],["Android Devices","android",rows.filter(t=>t.groupCategory==="DEVICES"&&["SAMSUNG","OPPO","HUAWEI","XIAOMI","REDMI","MOTOROLA","INFINIX"].includes(t.brand))],["Accessories","accessories",rows.filter(t=>t.groupCategory==="ACCESSORIES"&&!/\bAIRPODS?\b/i.test(t.productName||""))],["VAS","vas",rows.filter(t=>t.groupCategory==="VAS")]] as [string,string,RawTransaction[]][];
                       const trx=new Set(rows.map(t=>t.invoice?.trim()).filter(Boolean)).size;
                       const qty=rows.filter(t=>t.groupCategory==="DEVICES"||t.groupCategory==="ACCESSORIES").reduce((n,t)=>n+Math.max(0,Number(t.qty)||0),0);
@@ -4304,7 +4322,7 @@ return <div className="space-y-5">
                     const drill=(p:typeof matrix[number],label:string,mobile:boolean)=>{
                       const rows=staffPeriodTransactions.filter(t=>t.salesId===p.salesId);
                       const norm=p.name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-                      const targets=selectedMonth===targetSheetMonth?(staffCategoryTargets[norm]||{}):{};
+                      const targets=selectedMonth===targetSheetMonth?(staffTargetRoster[p.salesId]?.targets || staffCategoryTargets[norm] || {}):{};
                       const name=(t:RawTransaction)=>(t.productName||"").toUpperCase();
                       const apple=rows.filter(t=>(t.brand==="APPLE"&&t.groupCategory==="DEVICES")||/\bAIRPODS?\b/i.test(t.productName||""));
                       const android=rows.filter(t=>t.groupCategory==="DEVICES"&&["SAMSUNG","OPPO","HUAWEI","XIAOMI","REDMI","MOTOROLA","INFINIX"].includes(t.brand));
@@ -4340,7 +4358,7 @@ return <div className="space-y-5">
                     
                     // Target matched by exact normalized staff name; missing names have target zero.
                     const normalizedStaffKey = st.name.toLowerCase().normalize("NFKC").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");
-                    const categoryTarget = selectedMonth===targetSheetMonth ? (staffCategoryTargets[normalizedStaffKey] || {}) : {};
+                    const categoryTarget = selectedMonth===targetSheetMonth ? (staffTargetRoster[st.salesId]?.targets || staffCategoryTargets[normalizedStaffKey] || {}) : {};
                     const targetFor = (category:string):number => {
                       const value=Number(categoryTarget[category])||0;
                       if(periodType==="monthly")return value;
