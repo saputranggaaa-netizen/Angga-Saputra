@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseSamsungSimulation} from "./samsungSimulationImport";
+const r=(s:string):[number,number]|null=>s==="1 - 13 Jan 2027"?[20270101,20270113]:s==="1 - 31 Jan 2027"?[20270101,20270131]:null;
+const grid=(name:string,rows:unknown[][])=>({name,rows,cell:(i:number,j:number)=>rows[i]?.[j]??""});
+const summary=grid("Summary",[[],["No"," nama product ","Tipe Promo","Promo Benefit","Promo Code","Periode","Details"],[1,"GALAXY Z FOLD 8","Cashback",1000000,"CB","1 - 13 Jan 2027","Gabung"],[2,"GALAXY Z FOLD 8","PWP",800000,"PWP800","1 - 13 Jan 2027","Gabung"]]);
+const sim=grid("Simulation",[["Article","Generic Article","Type & RAM","Cashback Jan 2027","","PWP Jan 2027","","Trade In Jan 2027","","Periode Promo Reguler Cashback"],["","","","Samsung","Digi","Samsung","Digi","Samsung","Digi"],["SSUSM-TEST0001","Test model","GALAXY Z FOLD 8 12/256GB",1000000,0,750000,50000,0,0,"1 - 31 Jan 2027"],["SSUSM-TEST0002","Other","GALAXY Z FOLD 8 ULTRA 12/256GB",1000000,0,0,0,0,0,"1 - 31 Jan 2027"]]);
+const detail=grid("PWP FOLDABLE 8",[["1 - 13 Jan 2027"],["Article Code","Product Variant","PWP Benefit","Promo Code","Kode Artikel"],["SSUSM-TEST0001","Test model",750000,"PWP750","SSUEP-TEST9999"]]);
+test("legacy falls through",()=>assert.equal(parseSamsungSimulation([summary],r),null));
+test("simulation combines components, uses Summary period/code, preserves eligibility, excludes unrelated Ultra",()=>{const result=parseSamsungSimulation([summary,sim,detail],r)!;const exact=result.promos.filter(x=>x.article);assert.equal(exact.length,2);const p=exact.find(x=>x.kind==="PWP")!;assert.equal(p.benefit,800000);assert.equal(p.benefitCode,"PWP800");assert.equal(p.period,"1 - 13 Jan 2027");assert.match(p.mechanism,/Samsung Rp750.000 \+ Digi Rp50.000/);assert.match(p.mechanism,/SSUEP-TEST9999/);assert.doesNotMatch(p.mechanism,/PERLU KONFIRMASI/);assert.ok(result.warnings.some(w=>w.includes("Periode Summary/Simulasi")));assert.ok(result.warnings.some(w=>w.includes("Kode Summary/detail")));});
+test("missing detail keeps conditional PWP blocked",()=>{const result=parseSamsungSimulation([summary,sim],r)!;assert.match(result.promos.find(p=>p.article&&p.kind==="PWP")!.mechanism,/PERLU KONFIRMASI/);});
+test("missing Summary fails without output",()=>assert.throws(()=>parseSamsungSimulation([sim],r),/Summary/));
